@@ -27,6 +27,22 @@ on:
         description: 'Activer Bluetooth + Wi-Fi Direct Mesh'
         required: true
         default: 'true'
+      app_url:
+        description: 'URL du site web (optionnel)'
+        required: false
+        default: ''
+      use_icon:
+        description: 'Utiliser src/icon.png'
+        required: true
+        default: 'false'
+      build_aab:
+        description: 'Generer aussi le bundle .aab'
+        required: true
+        default: 'false'
+      secure_browser:
+        description: 'Compiler le Navigateur Securise Pro'
+        required: true
+        default: 'false'
 
 permissions:
   contents: write
@@ -35,7 +51,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Récupérer le code HTML
+      - name: Récupérer les sources
         uses: actions/checkout@v4
 
       - name: Installer Java 17
@@ -57,16 +73,24 @@ jobs:
           VER_CODE: ${{ inputs.version_code }}
           PERMS: ${{ inputs.permissions }}
           ENABLE_MESH: ${{ inputs.enable_mesh }}
+          APP_URL: ${{ inputs.app_url }}
+          USE_ICON: ${{ inputs.use_icon }}
+          BUILD_AAB: ${{ inputs.build_aab }}
+          SECURE_BROWSER: ${{ inputs.secure_browser }}
         run: |
           python3 - << 'PYEOF'
-          import os, shutil, xml.sax.saxutils as sax
+          import os, shutil, json, subprocess, xml.sax.saxutils as sax
 
           app_name = os.environ["APP_NAME"].strip() or "Mon App"
           pkg = os.environ["PKG_ID"].strip() or "com.studio.app"
           ver_name = os.environ["VER_NAME"].strip() or "1.0.0"
           ver_code = os.environ["VER_CODE"].strip() or "1"
           perms = [p.strip() for p in os.environ["PERMS"].split(",") if p.strip()]
-          enable_mesh = os.environ["ENABLE_MESH"].strip().lower() == "true"
+          secure_browser = os.environ["SECURE_BROWSER"].strip().lower() == "true"
+          enable_mesh = False if secure_browser else (os.environ["ENABLE_MESH"].strip().lower() == "true")
+          app_url = os.environ["APP_URL"].strip()
+          use_icon = os.environ["USE_ICON"].strip().lower() == "true"
+          build_aab = os.environ["BUILD_AAB"].strip().lower() == "true"
 
           pkg_path = os.path.join("app", "src", "main", "java", *pkg.split("."))
           os.makedirs(pkg_path, exist_ok=True)
@@ -78,6 +102,23 @@ jobs:
           else:
               with open("app/src/main/assets/index.html", "w") as f:
                   f.write("<html><body><h1>Aucun fichier src/index.html</h1></body></html>")
+
+          icon_attr = ""
+          if use_icon and os.path.exists("src/icon.png"):
+              os.makedirs("app/src/main/res/mipmap-xxxhdpi", exist_ok=True)
+              shutil.copyfile("src/icon.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")
+              shutil.copyfile("src/icon.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png")
+              icon_attr = 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"'
+
+          if build_aab:
+              subprocess.run([
+                  "keytool", "-genkeypair", "-v",
+                  "-keystore", "app/release.jks",
+                  "-alias", "studio",
+                  "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+                  "-storepass", "123456", "-keypass", "123456",
+                  "-dname", "CN=CloudStudio, OU=Mobile, O=Studio, L=Conakry, ST=GN, C=GN"
+              ], check=True)
 
           with open("gradle.properties", "w") as f:
               f.write("org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n")
@@ -108,6 +149,20 @@ jobs:
           }
           """)
 
+          signing_cfg = ""
+          release_signing = ""
+          if build_aab:
+              signing_cfg = """
+              signingConfigs {
+                  release {
+                      storeFile file('release.jks')
+                      storePassword '123456'
+                      keyAlias 'studio'
+                      keyPassword '123456'
+                  }
+              }"""
+              release_signing = "signingConfig signingConfigs.release"
+
           mesh_dep = "implementation 'com.google.android.gms:play-services-nearby:19.5.1'" if enable_mesh else ""
           app_gradle = """plugins {
               id 'com.android.application'
@@ -123,8 +178,12 @@ jobs:
                   versionCode __VCODE__
                   versionName '__VNAME__'
               }
+              __SIGNING_CFG__
               buildTypes {
-                  release { minifyEnabled false }
+                  release {
+                      minifyEnabled false
+                      __RELEASE_SIGNING__
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -140,7 +199,7 @@ jobs:
               implementation 'androidx.appcompat:appcompat:1.7.0'
               __MESH_DEP__
           }
-          """.replace("__PKG__", pkg).replace("__VCODE__", ver_code).replace("__VNAME__", ver_name).replace("__MESH_DEP__", mesh_dep)
+          """.replace("__PKG__", pkg).replace("__VCODE__", ver_code).replace("__VNAME__", ver_name).replace("__MESH_DEP__", mesh_dep).replace("__SIGNING_CFG__", signing_cfg).replace("__RELEASE_SIGNING__", release_signing)
 
           with open("app/build.gradle", "w") as f:
               f.write(app_gradle)
@@ -152,30 +211,35 @@ jobs:
               '    <uses-permission android:name="android.permission.INTERNET" />',
               '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
           ]
-          if "CAMERA" in perms:
-              perm_lines.append('    <uses-permission android:name="android.permission.CAMERA" />')
-          if "RECORD_AUDIO" in perms:
-              perm_lines.append('    <uses-permission android:name="android.permission.RECORD_AUDIO" />')
-          if "ACCESS_FINE_LOCATION" in perms:
-              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
-              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
-          if "WRITE_EXTERNAL_STORAGE" in perms:
-              perm_lines.append('    <uses-permission android:maxSdkVersion="32" android:name="android.permission.READ_EXTERNAL_STORAGE" />')
-              perm_lines.append('    <uses-permission android:maxSdkVersion="29" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
-              perm_lines.append('    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />')
-          if enable_mesh:
-              perm_lines.extend([
-                  '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
-                  '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
-                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH" />',
-                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN" />',
-                  '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
-                  '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
-                  '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
-                  '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
-                  '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
-                  '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />'
-              ])
+          if secure_browser:
+              perm_lines.append('    <uses-permission android:maxSdkVersion="28" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
+              allow_backup = "false"
+          else:
+              allow_backup = "true"
+              if "CAMERA" in perms:
+                  perm_lines.append('    <uses-permission android:name="android.permission.CAMERA" />')
+              if "RECORD_AUDIO" in perms:
+                  perm_lines.append('    <uses-permission android:name="android.permission.RECORD_AUDIO" />')
+              if "ACCESS_FINE_LOCATION" in perms:
+                  perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
+                  perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
+              if "WRITE_EXTERNAL_STORAGE" in perms:
+                  perm_lines.append('    <uses-permission android:maxSdkVersion="32" android:name="android.permission.READ_EXTERNAL_STORAGE" />')
+                  perm_lines.append('    <uses-permission android:maxSdkVersion="29" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
+                  perm_lines.append('    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />')
+              if enable_mesh:
+                  perm_lines.extend([
+                      '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+                      '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
+                      '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH" />',
+                      '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN" />',
+                      '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+                      '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+                      '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
+                      '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+                      '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+                      '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />'
+                  ])
 
           perm_block = "\n".join(dict.fromkeys(perm_lines))
 
@@ -183,8 +247,9 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
           {perm_block}
               <application
-                  android:allowBackup="true"
+                  android:allowBackup="{allow_backup}"
                   android:label="@string/app_name"
+                  {icon_attr}
                   android:usesCleartextTraffic="true"
                   android:theme="@style/Theme.AppCompat.Light.NoActionBar">
                   <activity
@@ -203,7 +268,420 @@ jobs:
           with open("app/src/main/AndroidManifest.xml", "w") as f:
               f.write(manifest)
 
-          if enable_mesh:
+          url_json = json.dumps(app_url)
+
+          if secure_browser:
+              kt_code = r"""package __PKG__
+
+          import android.Manifest
+          import android.annotation.SuppressLint
+          import android.app.DownloadManager
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.text.InputType
+          import android.view.Gravity
+          import android.view.View
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.webkit.*
+          import android.widget.*
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowInsetsCompat
+          import java.io.ByteArrayInputStream
+          import java.net.URLEncoder
+          import java.util.concurrent.atomic.AtomicInteger
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var webView: WebView
+              private lateinit var urlInput: EditText
+              private lateinit var progressBar: ProgressBar
+              private lateinit var topBar: LinearLayout
+              private lateinit var modeBtn: TextView
+              private lateinit var ecoBtn: TextView
+              private lateinit var shieldBtn: TextView
+              private lateinit var engineBtn: TextView
+              private lateinit var statusLine: TextView
+
+              private var isPrivate = true
+              private var isEco = false
+              private var searchEngine = 0
+              private val blockedCount = AtomicInteger(0)
+              private val allowedHttpHosts = mutableSetOf<String>()
+              private var pendingDownload: (() -> Unit)? = null
+
+              private val storagePermLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestPermission()
+              ) { granted ->
+                  if (granted) pendingDownload?.invoke()
+                  else Toast.makeText(this, "Permission stockage refusee", Toast.LENGTH_SHORT).show()
+                  pendingDownload = null
+              }
+
+              private val adDomains = setOf(
+                  "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+                  "adservice.google.com", "google-analytics.com", "googletagmanager.com",
+                  "taboola.com", "outbrain.com", "criteo.com", "criteo.net",
+                  "pubmatic.com", "rubiconproject.com", "openx.net", "appnexus.com",
+                  "adnxs.com", "popads.net", "popcash.net", "propellerads.com",
+                  "adsterra.com", "adcash.com", "exoclick.com", "juicyads.com",
+                  "scorecardresearch.com", "quantserve.com", "chartbeat.com",
+                  "hotjar.com", "mixpanel.com", "amplitude.com", "segment.io",
+                  "ads-twitter.com", "analytics.tiktok.com", "connect.facebook.net",
+                  "amazon-adsystem.com", "moatads.com", "mediavine.com", "adthrive.com",
+                  "mgid.com", "revcontent.com", "zedo.com", "advertising.com",
+                  "adcolony.com", "unityads.unity3d.com", "applovin.com", "ironsrc.com",
+                  "yieldmo.com", "sharethrough.com", "triplelift.com", "casalemedia.com",
+                  "bidswitch.net", "smartadserver.com", "teads.tv", "undertone.com"
+              )
+
+              private val dangerousExt = setOf("apk", "exe", "bat", "cmd", "sh", "msi", "scr", "vbs", "js", "jar")
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#0f172a"))
+                  }
+                  setContentView(root)
+
+                  ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+                      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                      insets
+                  }
+
+                  topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(12, 10, 12, 10)
+                      setBackgroundColor(Color.parseColor("#2e1065"))
+                  }
+
+                  modeBtn = makeChip("Prive", "#581c87") { togglePrivateMode() }
+                  topBar.addView(modeBtn)
+
+                  urlInput = EditText(this).apply {
+                      hint = "Rechercher ou URL..."
+                      setHintTextColor(Color.parseColor("#94a3b8"))
+                      setTextColor(Color.WHITE)
+                      textSize = 14f
+                      isSingleLine = true
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                      imeOptions = EditorInfo.IME_ACTION_GO
+                      setPadding(24, 14, 24, 14)
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#0f172a"))
+                          cornerRadius = 32f
+                          setStroke(2, Color.parseColor("#475569"))
+                      }
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                          setMargins(8, 0, 8, 0)
+                      }
+                      setOnEditorActionListener { _, actionId, _ ->
+                          if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH) {
+                              navigateTo(text.toString()); hideKeyboard(); true
+                          } else false
+                      }
+                  }
+                  topBar.addView(urlInput)
+                  topBar.addView(makeChip("Go", "#2563eb") { navigateTo(urlInput.text.toString()); hideKeyboard() })
+                  root.addView(topBar)
+
+                  val subBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(12, 6, 12, 8)
+                      setBackgroundColor(Color.parseColor("#1e293b"))
+                  }
+                  shieldBtn = makeChip("Pubs: 0", "#065f46") {
+                      Toast.makeText(this, "${blockedCount.get()} pubs/traqueurs bloques", Toast.LENGTH_SHORT).show()
+                  }
+                  ecoBtn = makeChip("Eco", "#334155") { toggleEcoMode() }
+                  engineBtn = makeChip("DDG", "#334155") { cycleSearchEngine() }
+                  statusLine = TextView(this).apply {
+                      text = "Protection active"
+                      setTextColor(Color.parseColor("#94a3b8"))
+                      textSize = 11f
+                      gravity = Gravity.END
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  subBar.addView(shieldBtn); subBar.addView(space(6))
+                  subBar.addView(ecoBtn); subBar.addView(space(6))
+                  subBar.addView(engineBtn); subBar.addView(statusLine)
+                  root.addView(subBar)
+
+                  progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                      max = 100; visibility = View.GONE
+                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 8)
+                  }
+                  root.addView(progressBar)
+
+                  webView = WebView(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                  }
+                  setupWebView()
+                  root.addView(webView)
+
+                  val navBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                      setPadding(8, 8, 8, 8); setBackgroundColor(Color.parseColor("#1e293b"))
+                  }
+                  navBar.addView(makeNavBtn("<") { if (webView.canGoBack()) webView.goBack() })
+                  navBar.addView(makeNavBtn(">") { if (webView.canGoForward()) webView.goForward() })
+                  navBar.addView(makeNavBtn("R") { webView.reload() })
+                  navBar.addView(makeNavBtn("Accueil") { loadHome() })
+                  navBar.addView(makeNavBtn("Vider") { clearAllPrivateData(true) })
+                  root.addView(navBar)
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack()
+                          else {
+                              if (isPrivate) clearAllPrivateData(false)
+                              isEnabled = false
+                              onBackPressedDispatcher.onBackPressed()
+                          }
+                      }
+                  })
+                  applyPrivacyState()
+                  loadHome()
+              }
+
+              private fun makeChip(label: String, bgHex: String, onClick: () -> Unit): TextView {
+                  return TextView(this).apply {
+                      text = label; setTextColor(Color.WHITE); textSize = 11.5f
+                      setPadding(16, 10, 16, 10)
+                      background = GradientDrawable().apply { setColor(Color.parseColor(bgHex)); cornerRadius = 20f }
+                      setOnClickListener { onClick() }
+                  }
+              }
+
+              private fun makeNavBtn(label: String, onClick: () -> Unit): TextView {
+                  return TextView(this).apply {
+                      text = label; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, 8, 0, 8)
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                      setOnClickListener { onClick() }
+                  }
+              }
+
+              private fun space(px: Int): View = View(this).apply { layoutParams = LinearLayout.LayoutParams(px, 1) }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              private fun setupWebView() {
+                  webView.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      javaScriptCanOpenWindowsAutomatically = false
+                      setSupportMultipleWindows(false)
+                      setGeolocationEnabled(false)
+                      allowFileAccess = false
+                      allowContentAccess = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+                  }
+
+                  webView.webChromeClient = object : WebChromeClient() {
+                      override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                          progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+                          progressBar.progress = newProgress
+                      }
+                      override fun onPermissionRequest(request: PermissionRequest?) { request?.deny() }
+                      override fun onGeolocationPermissionsShowPrompt(origin: String?, cb: GeolocationPermissions.Callback?) {
+                          cb?.invoke(origin, false, false)
+                      }
+                  }
+
+                  webView.webViewClient = object : WebViewClient() {
+                      override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                          val host = request?.url?.host?.lowercase() ?: ""
+                          if (isAdHost(host)) {
+                              val count = blockedCount.incrementAndGet()
+                              runOnUiThread { shieldBtn.text = "Pubs: $count" }
+                              return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                          }
+                          return super.shouldInterceptRequest(view, request)
+                      }
+
+                      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                          val u = request?.url?.toString() ?: return false
+                          if (u.startsWith("http://")) {
+                              val host = request.url?.host ?: ""
+                              if (!allowedHttpHosts.contains(host)) { askHttpWarning(u, host); return true }
+                              return false
+                          }
+                          if (u.startsWith("https://") || u.startsWith("about:")) return false
+                          return true
+                      }
+
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                          super.onPageFinished(view, url)
+                          if (url != null && url.startsWith("http")) {
+                              urlInput.setText(url)
+                              statusLine.text = if (url.startsWith("https://")) "HTTPS" else "HTTP !"
+                          }
+                          webView.evaluateJavascript(
+                              "(function(){var s=document.createElement('style');s.innerHTML='[id*=\"google_ads\"],[class*=\"ad-banner\"],[class*=\"sponsored\"],iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"]{display:none!important;}';document.head&&document.head.appendChild(s);})();",
+                              null
+                          )
+                      }
+                  }
+
+                  webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+                      confirmSafeDownload(url, userAgent, contentDisposition, mimeType, contentLength)
+                  }
+              }
+
+              private fun isAdHost(host: String): Boolean {
+                  if (host.isEmpty()) return false
+                  return adDomains.any { host == it || host.endsWith(".$it") } ||
+                      host.startsWith("ads.") || host.startsWith("ad.") || host.startsWith("adserver.")
+              }
+
+              private fun askHttpWarning(httpUrl: String, host: String) {
+                  AlertDialog.Builder(this)
+                      .setTitle("Site non chiffre (HTTP)")
+                      .setMessage("Ce site ($host) n'utilise pas HTTPS. Risque d'interception.")
+                      .setPositiveButton("Essayer HTTPS") { _, _ -> webView.loadUrl(httpUrl.replaceFirst("http://", "https://")) }
+                      .setNegativeButton("Ouvrir quand meme") { _, _ -> allowedHttpHosts.add(host); webView.loadUrl(httpUrl) }
+                      .setNeutralButton("Bloquer", null).show()
+              }
+
+              private fun confirmSafeDownload(url: String, ua: String, cd: String, mime: String, sizeBytes: Long) {
+                  if (!url.startsWith("https://") && !url.startsWith("http://")) {
+                      Toast.makeText(this, "Telechargement non-HTTP bloque.", Toast.LENGTH_SHORT).show(); return
+                  }
+                  val fileName = URLUtil.guessFileName(url, cd, mime)
+                  val ext = fileName.substringAfterLast('.', "").lowercase()
+                  val sizeStr = when {
+                      sizeBytes > 1024 * 1024 -> String.format("%.2f Mo", sizeBytes / (1024.0 * 1024.0))
+                      sizeBytes > 1024 -> "${sizeBytes / 1024} Ko"
+                      else -> "Taille inconnue"
+                  }
+                  val warn = if (dangerousExt.contains(ext)) "\n\nALERTE VIRUS POSSIBLE : fichier '.$ext' executable !" else ""
+                  AlertDialog.Builder(this)
+                      .setTitle("Confirmer le telechargement")
+                      .setMessage("Fichier : $fileName\nTaille : $sizeStr$warn")
+                      .setPositiveButton("Telecharger") { _, _ -> startDownloadWithCheck { enqueueDownload(url, ua, fileName, mime) } }
+                      .setNegativeButton("Annuler", null).show()
+              }
+
+              private fun startDownloadWithCheck(action: () -> Unit) {
+                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                      ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                  ) {
+                      pendingDownload = action
+                      storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                  } else action()
+              }
+
+              private fun enqueueDownload(url: String, ua: String, fileName: String, mime: String) {
+                  try {
+                      val req = DownloadManager.Request(Uri.parse(url)).apply {
+                          setMimeType(mime); addRequestHeader("User-Agent", ua)
+                          val cookies = CookieManager.getInstance().getCookie(url)
+                          if (!cookies.isNullOrEmpty()) addRequestHeader("Cookie", cookies)
+                          setTitle(fileName); setDescription("Telechargement securise")
+                          setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                          setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                      }
+                      (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                      Toast.makeText(this, "Telechargement demarre : $fileName", Toast.LENGTH_SHORT).show()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Erreur : ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun togglePrivateMode() {
+                  if (isPrivate) {
+                      clearAllPrivateData(false); isPrivate = false
+                      Toast.makeText(this, "Mode Public active", Toast.LENGTH_SHORT).show()
+                  } else {
+                      isPrivate = true
+                      Toast.makeText(this, "Mode Prive active", Toast.LENGTH_SHORT).show()
+                  }
+                  applyPrivacyState()
+              }
+
+              private fun applyPrivacyState() {
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !isPrivate)
+                  webView.settings.saveFormData = !isPrivate
+                  if (isPrivate) {
+                      topBar.setBackgroundColor(Color.parseColor("#2e1065"))
+                      modeBtn.text = "Prive"
+                      modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#6b21a8")); cornerRadius = 20f }
+                  } else {
+                      topBar.setBackgroundColor(Color.parseColor("#0f172a"))
+                      modeBtn.text = "Public"
+                      modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#1d4ed8")); cornerRadius = 20f }
+                  }
+              }
+
+              private fun toggleEcoMode() {
+                  isEco = !isEco
+                  webView.settings.loadsImagesAutomatically = !isEco
+                  webView.settings.blockNetworkImage = isEco
+                  ecoBtn.background = GradientDrawable().apply { setColor(Color.parseColor(if (isEco) "#b45309" else "#334155")); cornerRadius = 20f }
+                  ecoBtn.text = if (isEco) "Eco ON" else "Eco"
+                  webView.reload()
+              }
+
+              private fun cycleSearchEngine() {
+                  searchEngine = (searchEngine + 1) % 3
+                  engineBtn.text = when (searchEngine) { 0 -> "DDG"; 1 -> "Start"; else -> "Google" }
+              }
+
+              private fun navigateTo(raw: String) {
+                  val q = raw.trim(); if (q.isEmpty()) return
+                  val isUrl = !q.contains(" ") && (q.startsWith("http://") || q.startsWith("https://") || q.contains("."))
+                  val target = if (isUrl) {
+                      if (q.startsWith("http://") || q.startsWith("https://")) q else "https://$q"
+                  } else {
+                      val enc = URLEncoder.encode(q, "UTF-8")
+                      when (searchEngine) { 0 -> "https://duckduckgo.com/?q=$enc"; 1 -> "https://www.startpage.com/do/search?q=$enc"; else -> "https://www.google.com/search?q=$enc" }
+                  }
+                  webView.loadUrl(target)
+              }
+
+              private fun loadHome() {
+                  urlInput.setText("")
+                  statusLine.text = if (isPrivate) "Mode Prive" else "Mode Public"
+                  val homeHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui;padding:24px;text-align:center;}.card{background:#1e293b;border-radius:14px;padding:18px;margin-top:16px;text-align:left;font-size:13px;line-height:1.6;}h2{color:#38bdf8;margin-bottom:4px;}</style></head><body><h2>Bouclier Web</h2><p style='color:#94a3b8;font-size:13px;'>Rapide, sans publicite et confidentiel</p><div class='card'><b>Protections actives :</b><br>- Bloqueur de publicites et traqueurs<br>- Safe Browsing + HTTPS prioritaire<br>- Pop-ups, camera, micro et GPS web bloques<br>- Alerte avant tout fichier suspect (.apk/.exe)<br>- Bouton Eco : bloque les images (economie Mo)<br>- Bouton Prive / Public et Vider pour tout effacer</div></body></html>"
+                  webView.loadDataWithBaseURL(null, homeHtml, "text/html", "utf-8", null)
+              }
+
+              private fun clearAllPrivateData(notify: Boolean) {
+                  CookieManager.getInstance().removeAllCookies(null)
+                  CookieManager.getInstance().flush()
+                  WebStorage.getInstance().deleteAllData()
+                  webView.clearHistory(); webView.clearCache(true); webView.clearFormData()
+                  if (notify) { Toast.makeText(this, "Tout est efface !", Toast.LENGTH_SHORT).show(); loadHome() }
+              }
+
+              private fun hideKeyboard() {
+                  (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlInput.windowToken, 0)
+              }
+
+              override fun onDestroy() {
+                  if (isPrivate) clearAllPrivateData(false)
+                  super.onDestroy()
+              }
+          }
+          """.replace("__PKG__", pkg)
+          elif enable_mesh:
               kt_code = r"""package __PKG__
 
           import android.Manifest
@@ -221,6 +699,7 @@ jobs:
           import android.os.Looper
           import android.webkit.*
           import android.widget.FrameLayout
+          import androidx.activity.OnBackPressedCallback
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.appcompat.app.AppCompatActivity
           import androidx.core.content.ContextCompat
@@ -236,6 +715,7 @@ jobs:
               private lateinit var webView: WebView
               private lateinit var connectionsClient: ConnectionsClient
               private val SERVICE_ID = "__PKG__.MESH_V1"
+              private val startUrl = __APP_URL__
               private val myNodeName = "Node_" + UUID.randomUUID().toString().substring(0, 6)
               private val connectedEndpoints = mutableSetOf<String>()
               private val pendingEndpoints = mutableSetOf<String>()
@@ -257,11 +737,8 @@ jobs:
               private val permissionsLauncher = registerForActivityResult(
                   ActivityResultContracts.RequestMultiplePermissions()
               ) { grants ->
-                  if (grants.values.all { it }) {
-                      startMeshNetwork()
-                  } else {
-                      sendDebug("Autorisations refusées ! Active Position & Appareils proches.")
-                  }
+                  if (grants.values.all { it }) startMeshNetwork()
+                  else sendDebug("Autorisations refusees ! Active Position & Appareils proches.")
               }
 
               @SuppressLint("SetJavaScriptEnabled")
@@ -283,14 +760,30 @@ jobs:
                       insets
                   }
 
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack()
+                          else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                      }
+                  })
+
                   connectionsClient = Nearby.getConnectionsClient(this)
 
                   webView.settings.apply {
                       javaScriptEnabled = true
                       domStorageEnabled = true
+                      databaseEnabled = true
                       allowFileAccess = true
+                      mediaPlaybackRequiresUserGesture = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                   }
                   webView.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+                          val u = req?.url?.toString() ?: return false
+                          if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) {}
+                          return true
+                      }
                       override fun onPageFinished(view: WebView?, url: String?) {
                           super.onPageFinished(view, url)
                           if (connectedEndpoints.isNotEmpty()) notifyPeers() else sendDebug(lastStatus)
@@ -306,7 +799,7 @@ jobs:
                       }
                   }
                   webView.addJavascriptInterface(WebAppBridge(), "AndroidMesh")
-                  webView.loadUrl("file:///android_asset/index.html")
+                  webView.loadUrl(if (startUrl.isNotEmpty()) startUrl else "file:///android_asset/index.html")
                   requestRequiredPermissions()
               }
 
@@ -326,25 +819,18 @@ jobs:
                       Manifest.permission.ACCESS_FINE_LOCATION,
                       Manifest.permission.ACCESS_COARSE_LOCATION
                   )
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      needed += Manifest.permission.NEARBY_WIFI_DEVICES
-                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) needed += Manifest.permission.NEARBY_WIFI_DEVICES
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                       needed += Manifest.permission.BLUETOOTH_ADVERTISE
                       needed += Manifest.permission.BLUETOOTH_CONNECT
                       needed += Manifest.permission.BLUETOOTH_SCAN
                   }
                   val missing = needed.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-                  if (missing.isEmpty()) {
-                      startMeshNetwork()
-                  } else {
-                      sendDebug("Autorise Bluetooth + Position...")
-                      permissionsLauncher.launch(missing.toTypedArray())
-                  }
+                  if (missing.isEmpty()) startMeshNetwork() else permissionsLauncher.launch(missing.toTypedArray())
               }
 
               private fun startMeshNetwork() {
-                  sendDebug("Démarrage Bluetooth/Wi-Fi Direct...")
+                  sendDebug("Demarrage Bluetooth/Wi-Fi Direct...")
                   var advOk = false
                   var discOk = false
                   connectionsClient.startAdvertising(
@@ -353,9 +839,7 @@ jobs:
                   ).addOnSuccessListener {
                       advOk = true
                       if (discOk) sendDebug("Mesh actif ($myNodeName) • Recherche...")
-                  }.addOnFailureListener { e ->
-                      sendDebug("Erreur Pub (Allume BT/WiFi/GPS): ${e.message}")
-                  }
+                  }.addOnFailureListener { e -> sendDebug("Erreur Pub: ${e.message}") }
 
                   connectionsClient.startDiscovery(
                       SERVICE_ID, discCallback,
@@ -363,28 +847,22 @@ jobs:
                   ).addOnSuccessListener {
                       discOk = true
                       if (advOk) sendDebug("Mesh actif ($myNodeName) • Recherche...")
-                  }.addOnFailureListener { e ->
-                      sendDebug("Erreur Scan (Allume BT/WiFi/GPS): ${e.message}")
-                  }
+                  }.addOnFailureListener { e -> sendDebug("Erreur Scan: ${e.message}") }
               }
 
               private fun connectToEndpoint(id: String, name: String) {
                   if (connectedEndpoints.contains(id) || pendingEndpoints.contains(id)) return
                   pendingEndpoints.add(id)
-                  sendDebug("Détecté $name, connexion...")
+                  sendDebug("Detecte $name, connexion...")
                   connectionsClient.requestConnection(myNodeName, id, connCallback)
-                      .addOnFailureListener {
-                          pendingEndpoints.remove(id)
-                          sendDebug("Nouvel essai ($name)...")
-                      }
+                      .addOnFailureListener { pendingEndpoints.remove(id) }
               }
 
               private val discCallback = object : EndpointDiscoveryCallback() {
                   override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-                      if (myNodeName < info.endpointName) {
-                          connectToEndpoint(id, info.endpointName)
-                      } else {
-                          sendDebug("Détecté ${info.endpointName}, attente...")
+                      if (myNodeName < info.endpointName) connectToEndpoint(id, info.endpointName)
+                      else {
+                          sendDebug("Detecte ${info.endpointName}, attente...")
                           handler.postDelayed({ connectToEndpoint(id, info.endpointName) }, 3500)
                       }
                   }
@@ -403,8 +881,6 @@ jobs:
                           packetCache.forEach { json ->
                               connectionsClient.sendPayload(id, Payload.fromBytes(json.toByteArray(StandardCharsets.UTF_8)))
                           }
-                      } else {
-                          sendDebug("Connexion refusée (${res.status.statusCode})")
                       }
                   }
                   override fun onDisconnected(id: String) {
@@ -463,7 +939,7 @@ jobs:
                   super.onDestroy()
               }
           }
-          """.replace("__PKG__", pkg)
+          """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
           else:
               kt_code = r"""package __PKG__
 
@@ -474,6 +950,7 @@ jobs:
           import android.os.Bundle
           import android.webkit.*
           import android.widget.FrameLayout
+          import androidx.activity.OnBackPressedCallback
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.appcompat.app.AppCompatActivity
           import androidx.core.view.ViewCompat
@@ -481,6 +958,7 @@ jobs:
 
           class MainActivity : AppCompatActivity() {
               private lateinit var webView: WebView
+              private val startUrl = __APP_URL__
               private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
               private val fileChooserLauncher = registerForActivityResult(
@@ -509,12 +987,28 @@ jobs:
                       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                       insets
                   }
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack()
+                          else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                      }
+                  })
                   webView.settings.apply {
                       javaScriptEnabled = true
                       domStorageEnabled = true
+                      databaseEnabled = true
                       allowFileAccess = true
+                      mediaPlaybackRequiresUserGesture = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                   }
-                  webView.webViewClient = WebViewClient()
+                  webView.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+                          val u = req?.url?.toString() ?: return false
+                          if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) {}
+                          return true
+                      }
+                  }
                   webView.webChromeClient = object : WebChromeClient() {
                       override fun onShowFileChooser(v: WebView?, cb: ValueCallback<Array<Uri>>?, p: FileChooserParams?): Boolean {
                           filePathCallback?.onReceiveValue(null)
@@ -524,28 +1018,39 @@ jobs:
                           return true
                       }
                   }
-                  webView.loadUrl("file:///android_asset/index.html")
+                  webView.loadUrl(if (startUrl.isNotEmpty()) startUrl else "file:///android_asset/index.html")
               }
           }
-          """.replace("__PKG__", pkg)
+          """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
 
           with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
               f.write(kt_code)
           PYEOF
 
-      - name: Compiler l'APK avec Gradle
-        run: gradle assembleDebug --no-daemon
+      - name: Compiler APK (et AAB si activé)
+        env:
+          BUILD_AAB: ${{ inputs.build_aab }}
+        run: |
+          gradle assembleDebug --no-daemon
+          if [ "$BUILD_AAB" = "true" ]; then
+            gradle bundleRelease --no-daemon
+          fi
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/
+          if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+            cp app/build/outputs/bundle/release/app-release.aab dist/
+          fi
 
-      - name: Sauvegarder l'APK dans Artifacts
+      - name: Sauvegarder dans Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: build-outputs
+          path: dist/*
 
-      - name: Publier le lien direct APK (Release latest)
+      - name: Publier les liens directs (Release latest)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
-          name: Dernière version APK
+          name: Dernière version
           overwrite_files: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: dist/*
