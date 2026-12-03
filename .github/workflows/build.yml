@@ -6,29 +6,29 @@ on:
       app_name:
         description: 'Nom de l application'
         required: true
-        default: 'Kele-Navigateur'
+        default: 'Mon Application'
       package_id:
         description: 'ID Paquet'
         required: true
-        default: 'com.soumah.kelenav'
+        default: 'com.soumah.app'
       version_name:
         description: 'Nom version'
         required: true
-        default: '2.0.0'
+        default: '1.0.0'
       version_code:
         description: 'Code version'
         required: true
-        default: '2'
+        default: '1'
       permissions:
         description: 'Permissions'
         required: true
         default: 'INTERNET'
       enable_mesh:
-        description: 'Activer Bluetooth + Wi-Fi Direct Mesh'
+        description: 'Activer Nearby Mesh'
         required: true
         default: 'false'
       app_url:
-        description: 'URL du site web (optionnel)'
+        description: 'URL du site web (mode html)'
         required: false
         default: ''
       use_icon:
@@ -36,13 +36,13 @@ on:
         required: true
         default: 'false'
       build_aab:
-        description: 'Generer aussi le bundle .aab'
+        description: 'Generer aussi .aab'
         required: true
         default: 'false'
-      secure_browser:
-        description: 'Compiler le Navigateur Securise Pro'
+      code_mode:
+        description: 'Langage: html, kotlin ou java'
         required: true
-        default: 'true'
+        default: 'html'
 
 permissions:
   contents: write
@@ -77,7 +77,7 @@ jobs:
             echo "HAS_KEYSTORE=false" >> $GITHUB_ENV
           fi
 
-      - name: Générer le projet Android
+      - name: Générer le projet Android universel
         env:
           APP_NAME: ${{ inputs.app_name }}
           PKG_ID: ${{ inputs.package_id }}
@@ -87,21 +87,30 @@ jobs:
           ENABLE_MESH: ${{ inputs.enable_mesh }}
           APP_URL: ${{ inputs.app_url }}
           USE_ICON: ${{ inputs.use_icon }}
-          BUILD_AAB: ${{ inputs.build_aab }}
-          SECURE_BROWSER: ${{ inputs.secure_browser }}
+          CODE_MODE: ${{ inputs.code_mode }}
         run: |
           python3 - << 'PYEOF'
-          import os, shutil, json, xml.sax.saxutils as sax
+          import os, shutil, json, unicodedata, re, xml.sax.saxutils as sax
 
-          app_name = os.environ["APP_NAME"].strip() or "Kele-Navigateur"
-          pkg = os.environ["PKG_ID"].strip() or "com.soumah.kelenav"
-          ver_name = os.environ["VER_NAME"].strip() or "2.0.0"
-          ver_code = os.environ["VER_CODE"].strip() or "2"
+          def safe_file_name(name):
+              nfkd = unicodedata.normalize("NFD", name or "MonApplication")
+              no_accents = "".join(c for c in nfkd if unicodedata.category(c) != "Mn")
+              clean = re.sub(r"[^a-zA-Z0-9_-]+", "-", no_accents).strip("-")
+              return clean or "MonApplication"
+
+          app_name = os.environ["APP_NAME"].strip() or "Mon Application"
+          safe_name = safe_file_name(app_name)
+          with open(os.environ["GITHUB_ENV"], "a") as envf:
+              envf.write(f"SAFE_NAME={safe_name}\n")
+
+          pkg = os.environ["PKG_ID"].strip() or "com.soumah.app"
+          ver_name = os.environ["VER_NAME"].strip() or "1.0.0"
+          ver_code = os.environ["VER_CODE"].strip() or "1"
           perms = [p.strip() for p in os.environ["PERMS"].split(",") if p.strip()]
-          secure_browser = os.environ["SECURE_BROWSER"].strip().lower() == "true"
-          enable_mesh = False if secure_browser else (os.environ["ENABLE_MESH"].strip().lower() == "true")
+          enable_mesh = os.environ["ENABLE_MESH"].strip().lower() == "true"
           app_url = os.environ["APP_URL"].strip()
           use_icon = os.environ["USE_ICON"].strip().lower() == "true"
+          code_mode = os.environ["CODE_MODE"].strip().lower()
           has_ks = os.environ.get("HAS_KEYSTORE", "false").lower() == "true"
 
           pkg_path = os.path.join("app", "src", "main", "java", *pkg.split("."))
@@ -113,7 +122,7 @@ jobs:
               shutil.copyfile("src/index.html", "app/src/main/assets/index.html")
           else:
               with open("app/src/main/assets/index.html", "w") as f:
-                  f.write("<html><body><h1>Aucun fichier src/index.html</h1></body></html>")
+                  f.write("<html><body><h1>Aucun fichier HTML</h1></body></html>")
 
           icon_attr = ""
           if use_icon and os.path.exists("src/icon.png"):
@@ -156,6 +165,8 @@ jobs:
           -keepclassmembers class * {
               @android.webkit.JavascriptInterface <methods>;
           }
+          -keepclassmembers class * extends android.webkit.WebViewClient { *; }
+          -keepclassmembers class * extends android.webkit.WebChromeClient { *; }
           -dontwarn com.google.android.gms.**
           -dontwarn org.bouncycastle.**
           """)
@@ -217,50 +228,45 @@ jobs:
           with open("app/build.gradle", "w") as f:
               f.write(app_gradle)
 
+          xml_app_name = sax.escape(app_name).replace("'", "\\'")
           with open("app/src/main/res/values/strings.xml", "w") as f:
-              f.write(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">{sax.escape(app_name)}</string>\n</resources>\n')
+              f.write(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">{xml_app_name}</string>\n</resources>\n')
 
           perm_lines = [
               '    <uses-permission android:name="android.permission.INTERNET" />',
               '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
           ]
-          if secure_browser:
-              perm_lines.append('    <uses-permission android:maxSdkVersion="28" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
-              allow_backup = "false"
-          else:
-              allow_backup = "true"
-              if "CAMERA" in perms:
-                  perm_lines.append('    <uses-permission android:name="android.permission.CAMERA" />')
-              if "RECORD_AUDIO" in perms:
-                  perm_lines.append('    <uses-permission android:name="android.permission.RECORD_AUDIO" />')
-              if "ACCESS_FINE_LOCATION" in perms:
-                  perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
-                  perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
-              if "WRITE_EXTERNAL_STORAGE" in perms:
-                  perm_lines.append('    <uses-permission android:maxSdkVersion="32" android:name="android.permission.READ_EXTERNAL_STORAGE" />')
-                  perm_lines.append('    <uses-permission android:maxSdkVersion="29" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
-                  perm_lines.append('    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />')
-              if enable_mesh:
-                  perm_lines.extend([
-                      '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
-                      '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
-                      '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH" />',
-                      '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN" />',
-                      '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
-                      '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
-                      '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
-                      '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
-                      '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
-                      '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />'
-                  ])
+          if "CAMERA" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.CAMERA" />')
+          if "RECORD_AUDIO" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.RECORD_AUDIO" />')
+          if "ACCESS_FINE_LOCATION" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
+              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
+          if "WRITE_EXTERNAL_STORAGE" in perms:
+              perm_lines.append('    <uses-permission android:maxSdkVersion="32" android:name="android.permission.READ_EXTERNAL_STORAGE" />')
+              perm_lines.append('    <uses-permission android:maxSdkVersion="29" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
+              perm_lines.append('    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />')
+          if enable_mesh:
+              perm_lines.extend([
+                  '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+                  '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
+                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH" />',
+                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN" />',
+                  '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+                  '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+                  '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />'
+              ])
 
           perm_block = "\n".join(dict.fromkeys(perm_lines))
-
           manifest = f"""<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
           {perm_block}
               <application
-                  android:allowBackup="{allow_backup}"
+                  android:allowBackup="true"
                   android:label="@string/app_name"
                   {icon_attr}
                   android:usesCleartextTraffic="true"
@@ -281,820 +287,26 @@ jobs:
           with open("app/src/main/AndroidManifest.xml", "w") as f:
               f.write(manifest)
 
-          url_json = json.dumps(app_url)
-
-          if secure_browser:
-              kt_code = r"""package __PKG__
-
-          import android.Manifest
-          import android.annotation.SuppressLint
-          import android.app.DownloadManager
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.graphics.Color
-          import android.graphics.drawable.GradientDrawable
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.os.Environment
-          import android.text.InputType
-          import android.view.Gravity
-          import android.view.View
-          import android.view.WindowManager
-          import android.view.inputmethod.EditorInfo
-          import android.view.inputmethod.InputMethodManager
-          import android.webkit.*
-          import android.widget.*
-          import androidx.activity.OnBackPressedCallback
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.appcompat.app.AlertDialog
-          import androidx.appcompat.app.AppCompatActivity
-          import androidx.core.content.ContextCompat
-          import androidx.core.view.ViewCompat
-          import androidx.core.view.WindowInsetsCompat
-          import org.json.JSONArray
-          import org.json.JSONObject
-          import java.io.ByteArrayInputStream
-          import java.net.URLEncoder
-          import java.util.concurrent.atomic.AtomicInteger
-
-          class MainActivity : AppCompatActivity() {
-
-              data class BrowserTab(
-                  val webView: WebView,
-                  var isPrivate: Boolean,
-                  var isDesktop: Boolean = false,
-                  var isEco: Boolean = false,
-                  var isJsEnabled: Boolean = true,
-                  var title: String = "Accueil",
-                  var currentUrl: String = ""
-              )
-
-              private lateinit var rootLayout: LinearLayout
-              private lateinit var webContainer: FrameLayout
-              private lateinit var urlInput: EditText
-              private lateinit var progressBar: ProgressBar
-              private lateinit var topBar: LinearLayout
-              private lateinit var modeBtn: TextView
-              private lateinit var tabCountBtn: TextView
-              private lateinit var ecoBtn: TextView
-              private lateinit var shieldBtn: TextView
-              private lateinit var engineBtn: TextView
-              private lateinit var statusLine: TextView
-
-              private val tabs = mutableListOf<BrowserTab>()
-              private var currentTabIndex = 0
-              private var defaultUserAgent = ""
-              private var searchEngine = 0
-              @Volatile private var adBlockEnabled = true
-              private var darkWebMode = false
-              private var antiCapture = false
-              private val blockedCount = AtomicInteger(0)
-              private val allowedHttpHosts = mutableSetOf<String>()
-              private var pendingDownload: (() -> Unit)? = null
-
-              private val storagePermLauncher = registerForActivityResult(
-                  ActivityResultContracts.RequestPermission()
-              ) { granted ->
-                  if (granted) pendingDownload?.invoke()
-                  else Toast.makeText(this, "Permission stockage refusee", Toast.LENGTH_SHORT).show()
-                  pendingDownload = null
-              }
-
-              private val adDomains = setOf(
-                  "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-                  "adservice.google.com", "google-analytics.com", "googletagmanager.com",
-                  "taboola.com", "outbrain.com", "criteo.com", "criteo.net",
-                  "pubmatic.com", "rubiconproject.com", "openx.net", "appnexus.com",
-                  "adnxs.com", "popads.net", "popcash.net", "propellerads.com",
-                  "adsterra.com", "adcash.com", "exoclick.com", "juicyads.com",
-                  "scorecardresearch.com", "quantserve.com", "chartbeat.com",
-                  "hotjar.com", "mixpanel.com", "amplitude.com", "segment.io",
-                  "ads-twitter.com", "analytics.tiktok.com", "connect.facebook.net",
-                  "amazon-adsystem.com", "moatads.com", "mediavine.com", "adthrive.com",
-                  "mgid.com", "revcontent.com", "zedo.com", "advertising.com",
-                  "adcolony.com", "unityads.unity3d.com", "applovin.com", "ironsrc.com",
-                  "yieldmo.com", "sharethrough.com", "triplelift.com", "casalemedia.com",
-                  "bidswitch.net", "smartadserver.com", "teads.tv", "undertone.com",
-                  "coinhive.com", "coin-hive.com", "jsecoin.com", "cryptoloot.pro",
-                  "mc.yandex.ru", "branch.io", "appsflyer.com", "adjust.com", "onesignal.com"
-              )
-
-              private val dangerousExt = setOf("apk", "exe", "bat", "cmd", "sh", "msi", "scr", "vbs", "js", "jar")
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  defaultUserAgent = WebSettings.getDefaultUserAgent(this)
-
-                  rootLayout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setBackgroundColor(Color.parseColor("#0f172a"))
-                  }
-                  setContentView(rootLayout)
-
-                  ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
-                      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                      insets
-                  }
-
-                  topBar = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(10, 10, 10, 10)
-                      setBackgroundColor(Color.parseColor("#2e1065"))
-                  }
-
-                  modeBtn = makeChip("Prive", "#581c87") { toggleCurrentTabPrivacy() }
-                  topBar.addView(modeBtn)
-
-                  urlInput = EditText(this).apply {
-                      hint = "Rechercher ou URL..."
-                      setHintTextColor(Color.parseColor("#94a3b8"))
-                      setTextColor(Color.WHITE)
-                      textSize = 13.5f
-                      isSingleLine = true
-                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                      imeOptions = EditorInfo.IME_ACTION_GO
-                      setPadding(20, 12, 20, 12)
-                      background = GradientDrawable().apply {
-                          setColor(Color.parseColor("#0f172a"))
-                          cornerRadius = 28f
-                          setStroke(2, Color.parseColor("#475569"))
-                      }
-                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                          setMargins(6, 0, 6, 0)
-                      }
-                      setOnEditorActionListener { _, actionId, _ ->
-                          if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH) {
-                              navigateTo(text.toString()); hideKeyboard(); true
-                          } else false
-                      }
-                  }
-                  topBar.addView(urlInput)
-                  topBar.addView(makeChip("Go", "#2563eb") { navigateTo(urlInput.text.toString()); hideKeyboard() })
-                  topBar.addView(space(5))
-                  tabCountBtn = makeChip("[1]", "#334155") { showTabsDialog() }
-                  topBar.addView(tabCountBtn)
-                  topBar.addView(space(5))
-                  topBar.addView(makeChip(":", "#334155") { showSettingsMenu() })
-                  rootLayout.addView(topBar)
-
-                  val subBar = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(10, 6, 10, 8)
-                      setBackgroundColor(Color.parseColor("#1e293b"))
-                  }
-                  shieldBtn = makeChip("Pubs: 0", "#065f46") { showSecurityDialog() }
-                  ecoBtn = makeChip("Eco", "#334155") { toggleEcoMode() }
-                  engineBtn = makeChip("DDG", "#334155") { cycleSearchEngine() }
-                  statusLine = TextView(this).apply {
-                      text = "Securite"
-                      setTextColor(Color.parseColor("#38bdf8"))
-                      textSize = 11f
-                      gravity = Gravity.END
-                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                      setOnClickListener { showSecurityDialog() }
-                  }
-                  subBar.addView(shieldBtn); subBar.addView(space(6))
-                  subBar.addView(ecoBtn); subBar.addView(space(6))
-                  subBar.addView(engineBtn); subBar.addView(statusLine)
-                  rootLayout.addView(subBar)
-
-                  progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                      max = 100; visibility = View.GONE
-                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 7)
-                  }
-                  rootLayout.addView(progressBar)
-
-                  webContainer = FrameLayout(this).apply {
-                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-                  }
-                  rootLayout.addView(webContainer)
-
-                  val navBar = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-                      setPadding(6, 8, 6, 8); setBackgroundColor(Color.parseColor("#1e293b"))
-                  }
-                  navBar.addView(makeNavBtn("<") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } })
-                  navBar.addView(makeNavBtn(">") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } })
-                  navBar.addView(makeNavBtn("R") { currentTab()?.webView?.reload() })
-                  navBar.addView(makeNavBtn("Accueil") { currentTab()?.let { loadHome(it) } })
-                  navBar.addView(makeNavBtn("Fav") { showFavoritesDialog() })
-                  navBar.addView(makeNavBtn("DL") { openDownloads() })
-                  navBar.addView(makeNavBtn("Vider") { clearAllPrivateData(true) })
-                  rootLayout.addView(navBar)
-
-                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-                      override fun handleOnBackPressed() {
-                          val w = currentTab()?.webView
-                          if (w != null && w.canGoBack()) w.goBack()
-                          else if (tabs.size > 1) closeTab(currentTabIndex)
-                          else {
-                              if (tabs.any { it.isPrivate }) clearAllPrivateData(false)
-                              isEnabled = false
-                              onBackPressedDispatcher.onBackPressed()
-                          }
-                      }
-                  })
-
-                  createTab(true, null)
-                  checkPinLockOnStart()
-              }
-
-              private fun currentTab(): BrowserTab? = tabs.getOrNull(currentTabIndex)
-
-              private fun checkPinLockOnStart() {
-                  val savedPin = prefs().getString("app_pin", "") ?: ""
-                  if (savedPin.isEmpty()) return
-                  rootLayout.visibility = View.INVISIBLE
-                  askPinVerify(savedPin)
-              }
-
-              private fun askPinVerify(savedPin: String) {
-                  val input = EditText(this).apply {
-                      hint = "Code PIN"
-                      inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                  }
-                  AlertDialog.Builder(this)
-                      .setTitle("Kele-Navigateur verrouille")
-                      .setMessage("Entrez votre code PIN :")
-                      .setView(input)
-                      .setCancelable(false)
-                      .setPositiveButton("Deverrouiller") { _, _ ->
-                          if (input.text.toString() == savedPin) {
-                              rootLayout.visibility = View.VISIBLE
-                          } else {
-                              Toast.makeText(this, "Code PIN incorrect", Toast.LENGTH_SHORT).show()
-                              askPinVerify(savedPin)
-                          }
-                      }
-                      .setNegativeButton("Quitter") { _, _ -> finish() }
-                      .show()
-              }
-
-              private fun prefs() = getSharedPreferences("kele_prefs", Context.MODE_PRIVATE)
-
-              private fun makeChip(label: String, bgHex: String, onClick: () -> Unit): TextView {
-                  return TextView(this).apply {
-                      text = label; setTextColor(Color.WHITE); textSize = 11.5f
-                      setPadding(13, 9, 13, 9)
-                      background = GradientDrawable().apply { setColor(Color.parseColor(bgHex)); cornerRadius = 18f }
-                      setOnClickListener { onClick() }
-                  }
-              }
-
-              private fun makeNavBtn(label: String, onClick: () -> Unit): TextView {
-                  return TextView(this).apply {
-                      text = label; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER; setPadding(0, 8, 0, 8)
-                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                      setOnClickListener { onClick() }
-                  }
-              }
-
-              private fun space(px: Int): View = View(this).apply { layoutParams = LinearLayout.LayoutParams(px, 1) }
-
-              private fun createTab(privateMode: Boolean, url: String?) {
-                  val wv = WebView(this)
-                  val tab = BrowserTab(webView = wv, isPrivate = privateMode)
-                  setupWebView(tab)
-                  tabs.add(tab)
-                  switchToTab(tabs.size - 1)
-                  if (url != null) wv.loadUrl(url) else loadHome(tab)
-              }
-
-              private fun switchToTab(index: Int) {
-                  if (index < 0 || index >= tabs.size) return
-                  currentTabIndex = index
-                  val tab = tabs[index]
-                  webContainer.removeAllViews()
-                  webContainer.addView(tab.webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                  updateTabUI(tab)
-              }
-
-              private fun closeTab(index: Int) {
-                  if (tabs.size <= 1) {
-                      currentTab()?.let {
-                          it.currentUrl = ""
-                          loadHome(it)
-                      }
-                      return
-                  }
-                  val removed = tabs.removeAt(index)
-                  removed.webView.stopLoading()
-                  removed.webView.destroy()
-                  val next = if (index >= tabs.size) tabs.size - 1 else index
-                  switchToTab(next)
-              }
-
-              private fun updateTabUI(tab: BrowserTab) {
-                  tabCountBtn.text = "[${tabs.size}]"
-                  urlInput.setText(if (tab.currentUrl.startsWith("http")) tab.currentUrl else "")
-                  if (tab.isPrivate) {
-                      topBar.setBackgroundColor(Color.parseColor("#2e1065"))
-                      modeBtn.text = "Prive"
-                      modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#6b21a8")); cornerRadius = 18f }
-                  } else {
-                      topBar.setBackgroundColor(Color.parseColor("#0f172a"))
-                      modeBtn.text = "Public"
-                      modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#1d4ed8")); cornerRadius = 18f }
-                  }
-                  ecoBtn.background = GradientDrawable().apply { setColor(Color.parseColor(if (tab.isEco) "#b45309" else "#334155")); cornerRadius = 18f }
-                  ecoBtn.text = if (tab.isEco) "Eco ON" else "Eco"
-                  val u = tab.currentUrl
-                  statusLine.text = when {
-                      u.startsWith("https://") -> "HTTPS"
-                      u.startsWith("http://") -> "HTTP !"
-                      tab.isPrivate -> "Mode Prive"
-                      else -> "Mode Public"
-                  }
-              }
-
-              private fun showTabsDialog() {
-                  val labels = tabs.mapIndexed { i, t ->
-                      val icon = if (t.isPrivate) "🕶️" else "🌐"
-                      val active = if (i == currentTabIndex) " (Actif)" else ""
-                      "$icon ${t.title.take(28)}$active"
-                  }.toMutableList()
-                  labels.add("➕ Nouvel onglet Prive")
-                  labels.add("➕ Nouvel onglet Public")
-                  labels.add("❌ Fermer l'onglet actuel")
-
-                  AlertDialog.Builder(this)
-                      .setTitle("Onglets ouverts (${tabs.size})")
-                      .setItems(labels.toTypedArray()) { _, which ->
-                          when {
-                              which < tabs.size -> switchToTab(which)
-                              which == tabs.size -> createTab(true, null)
-                              which == tabs.size + 1 -> createTab(false, null)
-                              else -> closeTab(currentTabIndex)
-                          }
-                      }
-                      .setNegativeButton("Fermer", null).show()
-              }
-
-              private fun showSettingsMenu() {
-                  val t = currentTab() ?: return
-                  val hasPin = (prefs().getString("app_pin", "") ?: "").isNotEmpty()
-                  val items = arrayOf(
-                      "➕ Nouvel onglet Prive",
-                      "➕ Nouvel onglet Public",
-                      "🖥️ Mode Ordinateur (PC) : ${if (t.isDesktop) "ON" else "OFF"}",
-                      "⚡ JavaScript (Scripts) : ${if (t.isJsEnabled) "ON" else "OFF"}",
-                      "🛡️ Bloqueur Pubs/Traqueurs : ${if (adBlockEnabled) "ON" else "OFF"}",
-                      "🌙 Mode Nuit Web : ${if (darkWebMode) "ON" else "OFF"}",
-                      "🔎 Chercher dans la page",
-                      "📤 Partager ce lien",
-                      "📜 Historique (Mode Public)",
-                      "🔐 Code PIN d'ouverture : ${if (hasPin) "ACTIF" else "Desactive"}",
-                      "📵 Anti-Capture ecran : ${if (antiCapture) "ON" else "OFF"}"
-                  )
-                  AlertDialog.Builder(this)
-                      .setTitle("Parametres & Outils")
-                      .setItems(items) { _, idx ->
-                          when (idx) {
-                              0 -> createTab(true, null)
-                              1 -> createTab(false, null)
-                              2 -> {
-                                  t.isDesktop = !t.isDesktop
-                                  t.webView.settings.userAgentString = if (t.isDesktop) {
-                                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                                  } else defaultUserAgent
-                                  t.webView.settings.useWideViewPort = t.isDesktop
-                                  t.webView.settings.loadWithOverviewMode = t.isDesktop
-                                  t.webView.reload()
-                              }
-                              3 -> {
-                                  t.isJsEnabled = !t.isJsEnabled
-                                  t.webView.settings.javaScriptEnabled = t.isJsEnabled
-                                  Toast.makeText(this, if (t.isJsEnabled) "JavaScript active" else "JavaScript bloque (ultra-sur)", Toast.LENGTH_SHORT).show()
-                                  t.webView.reload()
-                              }
-                              4 -> {
-                                  adBlockEnabled = !adBlockEnabled
-                                  Toast.makeText(this, if (adBlockEnabled) "Bloqueur Pubs ON" else "Bloqueur Pubs OFF", Toast.LENGTH_SHORT).show()
-                                  t.webView.reload()
-                              }
-                              5 -> { darkWebMode = !darkWebMode; t.webView.reload() }
-                              6 -> showFindInPageDialog()
-                              7 -> {
-                                  val u = t.currentUrl
-                                  if (u.startsWith("http")) {
-                                      val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, u) }
-                                      startActivity(Intent.createChooser(i, "Partager"))
-                                  } else Toast.makeText(this, "Aucune page web ouverte", Toast.LENGTH_SHORT).show()
-                              }
-                              8 -> showHistoryDialog()
-                              9 -> showPinConfigDialog()
-                              10 -> toggleAntiCapture()
-                          }
-                      }
-                      .setNegativeButton("Fermer", null).show()
-              }
-
-              private fun showFindInPageDialog() {
-                  val w = currentTab()?.webView ?: return
-                  val inp = EditText(this).apply { hint = "Mot a chercher..." }
-                  AlertDialog.Builder(this)
-                      .setTitle("Chercher dans la page")
-                      .setView(inp)
-                      .setPositiveButton("Chercher") { _, _ ->
-                          val q = inp.text.toString().trim()
-                          if (q.isNotEmpty()) w.findAllAsync(q)
-                      }
-                      .setNeutralButton("Effacer") { _, _ -> w.clearMatches() }
-                      .setNegativeButton("Annuler", null).show()
-              }
-
-              private fun showPinConfigDialog() {
-                  val cur = prefs().getString("app_pin", "") ?: ""
-                  val inp = EditText(this).apply {
-                      hint = "Nouveau PIN (4 chiffres) ou vide pour desactiver"
-                      inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                  }
-                  AlertDialog.Builder(this)
-                      .setTitle(if (cur.isEmpty()) "Definir un Code PIN" else "Modifier ou supprimer le PIN")
-                      .setView(inp)
-                      .setPositiveButton("Enregistrer") { _, _ ->
-                          val p = inp.text.toString().trim()
-                          prefs().edit().putString("app_pin", p).apply()
-                          Toast.makeText(this, if (p.isEmpty()) "PIN supprime" else "PIN active !", Toast.LENGTH_SHORT).show()
-                      }
-                      .setNegativeButton("Annuler", null).show()
-              }
-
-              private fun toggleAntiCapture() {
-                  antiCapture = !antiCapture
-                  if (antiCapture) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-                  else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                  Toast.makeText(this, if (antiCapture) "Anti-capture active" else "Anti-capture desactive", Toast.LENGTH_SHORT).show()
-              }
-
-              @SuppressLint("SetJavaScriptEnabled")
-              private fun setupWebView(tab: BrowserTab) {
-                  val wv = tab.webView
-                  wv.settings.apply {
-                      javaScriptEnabled = tab.isJsEnabled
-                      domStorageEnabled = true
-                      javaScriptCanOpenWindowsAutomatically = false
-                      setSupportMultipleWindows(false)
-                      setGeolocationEnabled(false)
-                      allowFileAccess = false
-                      allowContentAccess = false
-                      mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                      saveFormData = !tab.isPrivate
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
-                  }
-                  CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !tab.isPrivate)
-
-                  wv.webChromeClient = object : WebChromeClient() {
-                      override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                          if (view == currentTab()?.webView) {
-                              progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
-                              progressBar.progress = newProgress
-                          }
-                      }
-                      override fun onReceivedTitle(view: WebView?, title: String?) {
-                          if (!title.isNullOrBlank()) tab.title = title
-                      }
-                      override fun onPermissionRequest(request: PermissionRequest?) { request?.deny() }
-                      override fun onGeolocationPermissionsShowPrompt(origin: String?, cb: GeolocationPermissions.Callback?) {
-                          cb?.invoke(origin, false, false)
-                      }
-                  }
-
-                  wv.webViewClient = object : WebViewClient() {
-                      override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                          if (!adBlockEnabled) return super.shouldInterceptRequest(view, request)
-                          val host = request?.url?.host?.lowercase() ?: ""
-                          if (isAdHost(host)) {
-                              val count = blockedCount.incrementAndGet()
-                              runOnUiThread { shieldBtn.text = "Pubs: $count" }
-                              return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                          }
-                          return super.shouldInterceptRequest(view, request)
-                      }
-
-                      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                          val raw = request?.url?.toString() ?: return false
-                          if (raw.startsWith("http://")) {
-                              val host = request.url?.host ?: ""
-                              if (!allowedHttpHosts.contains(host)) { askHttpWarning(tab, raw, host); return true }
-                              return false
-                          }
-                          if (raw.startsWith("https://")) {
-                              val cleaned = stripTrackers(raw)
-                              if (cleaned != raw) { view?.loadUrl(cleaned); return true }
-                              return false
-                          }
-                          if (raw.startsWith("about:")) return false
-                          return true
-                      }
-
-                      override fun onPageFinished(view: WebView?, url: String?) {
-                          super.onPageFinished(view, url)
-                          if (url != null && url.startsWith("http")) {
-                              tab.currentUrl = url
-                              if (!tab.isPrivate) addHistoryEntry(tab.title, url)
-                              if (view == currentTab()?.webView) updateTabUI(tab)
-                          }
-                          val extraDark = if (darkWebMode) "html{filter:invert(0.9) hue-rotate(180deg);background:#111;}img,video,iframe{filter:invert(1) hue-rotate(180deg);}" else ""
-                          wv.evaluateJavascript(
-                              "(function(){var s=document.createElement('style');s.innerHTML='[id*=\"google_ads\"],[class*=\"ad-banner\"],[class*=\"sponsored\"],iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"]{display:none!important;}$extraDark';document.head&&document.head.appendChild(s);})();",
-                              null
-                          )
-                      }
-                  }
-
-                  wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
-                      confirmSafeDownload(url, userAgent, contentDisposition, mimeType, contentLength)
-                  }
-              }
-
-              private fun addHistoryEntry(title: String, url: String) {
-                  val raw = prefs().getString("history", "[]") ?: "[]"
-                  val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
-                  val next = JSONArray()
-                  next.put(JSONObject().put("title", title.take(35)).put("url", url))
-                  for (i in 0 until minOf(arr.length(), 40)) {
-                      val o = arr.getJSONObject(i)
-                      if (o.optString("url") != url) next.put(o)
-                  }
-                  prefs().edit().putString("history", next.toString()).apply()
-              }
-
-              private fun showHistoryDialog() {
-                  val raw = prefs().getString("history", "[]") ?: "[]"
-                  val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
-                  if (arr.length() == 0) {
-                      AlertDialog.Builder(this).setTitle("Historique Public").setMessage("Aucun historique enregistre.").setNegativeButton("Fermer", null).show()
-                      return
-                  }
-                  val items = Array(arr.length()) { i ->
-                      val o = arr.getJSONObject(i)
-                      "${o.optString("title")} - ${o.optString("url")}"
-                  }
-                  AlertDialog.Builder(this)
-                      .setTitle("Historique (Mode Public)")
-                      .setItems(items) { _, i -> currentTab()?.webView?.loadUrl(arr.getJSONObject(i).getString("url")) }
-                      .setNeutralButton("Effacer historique") { _, _ -> prefs().edit().putString("history", "[]").apply() }
-                      .setNegativeButton("Fermer", null).show()
-              }
-
-              private fun stripTrackers(rawUrl: String): String {
-                  return try {
-                      val uri = Uri.parse(rawUrl)
-                      if (uri.queryParameterNames.isEmpty()) return rawUrl
-                      val bad = setOf("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "igshid", "mc_cid", "mc_eid")
-                      if (uri.queryParameterNames.none { bad.contains(it.lowercase()) }) return rawUrl
-                      val b = uri.buildUpon().clearQuery()
-                      for (k in uri.queryParameterNames) {
-                          if (!bad.contains(k.lowercase())) {
-                              for (v in uri.getQueryParameters(k)) b.appendQueryParameter(k, v)
-                          }
-                      }
-                      b.build().toString()
-                  } catch (_: Exception) { rawUrl }
-              }
-
-              private fun isAdHost(host: String): Boolean {
-                  if (host.isEmpty()) return false
-                  return adDomains.any { host == it || host.endsWith(".$it") } ||
-                      host.startsWith("ads.") || host.startsWith("ad.") || host.startsWith("adserver.")
-              }
-
-              private fun showSecurityDialog() {
-                  val t = currentTab() ?: return
-                  AlertDialog.Builder(this)
-                      .setTitle("Securite Kele-Navigateur")
-                      .setMessage(
-                          "Onglet actif : ${if (t.isPrivate) "PRIVE (0 trace)" else "PUBLIC"}\n" +
-                          "Bloqueur Pubs & Traqueurs : ${if (adBlockEnabled) "ACTIF (${blockedCount.get()} bloques)" else "Desactive"}\n" +
-                          "JavaScript : ${if (t.isJsEnabled) "Active" else "Bloque"}\n" +
-                          "Safe Browsing & HTTPS : Actifs\n" +
-                          "Camera / Micro / GPS web : Bloques\n" +
-                          "Anti-Capture ecran : ${if (antiCapture) "ACTIF" else "Desactive"}"
-                      )
-                      .setPositiveButton(if (antiCapture) "Desactiver Anti-Capture" else "Activer Anti-Capture") { _, _ -> toggleAntiCapture() }
-                      .setNegativeButton("Fermer", null).show()
-              }
-
-              private fun askHttpWarning(tab: BrowserTab, httpUrl: String, host: String) {
-                  AlertDialog.Builder(this)
-                      .setTitle("Site non chiffre (HTTP)")
-                      .setMessage("Ce site ($host) n'utilise pas HTTPS. Risque d'interception.")
-                      .setPositiveButton("Essayer HTTPS") { _, _ -> tab.webView.loadUrl(httpUrl.replaceFirst("http://", "https://")) }
-                      .setNegativeButton("Ouvrir quand meme") { _, _ -> allowedHttpHosts.add(host); tab.webView.loadUrl(httpUrl) }
-                      .setNeutralButton("Bloquer", null).show()
-              }
-
-              private fun confirmSafeDownload(url: String, ua: String, cd: String, mime: String, sizeBytes: Long) {
-                  if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                      Toast.makeText(this, "Telechargement non-HTTP bloque.", Toast.LENGTH_SHORT).show(); return
-                  }
-                  val fileName = URLUtil.guessFileName(url, cd, mime)
-                  val ext = fileName.substringAfterLast('.', "").lowercase()
-                  val sizeStr = when {
-                      sizeBytes > 1024 * 1024 -> String.format("%.2f Mo", sizeBytes / (1024.0 * 1024.0))
-                      sizeBytes > 1024 -> "${sizeBytes / 1024} Ko"
-                      else -> "Taille inconnue"
-                  }
-                  val warn = if (dangerousExt.contains(ext)) "\n\nALERTE VIRUS POSSIBLE : fichier '.$ext' executable !" else ""
-                  AlertDialog.Builder(this)
-                      .setTitle("Confirmer le telechargement")
-                      .setMessage("Fichier : $fileName\nTaille : $sizeStr$warn")
-                      .setPositiveButton("Telecharger") { _, _ -> startDownloadWithCheck { enqueueDownload(url, ua, fileName, mime) } }
-                      .setNegativeButton("Annuler", null).show()
-              }
-
-              private fun startDownloadWithCheck(action: () -> Unit) {
-                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                      ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-                  ) {
-                      pendingDownload = action
-                      storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                  } else action()
-              }
-
-              private fun enqueueDownload(url: String, ua: String, fileName: String, mime: String) {
-                  try {
-                      val req = DownloadManager.Request(Uri.parse(url)).apply {
-                          setMimeType(mime); addRequestHeader("User-Agent", ua)
-                          val cookies = CookieManager.getInstance().getCookie(url)
-                          if (!cookies.isNullOrEmpty()) addRequestHeader("Cookie", cookies)
-                          setTitle(fileName); setDescription("Telechargement Kele-Navigateur")
-                          setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                          setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                      }
-                      (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                      Toast.makeText(this, "Telechargement demarre : $fileName", Toast.LENGTH_SHORT).show()
-                  } catch (e: Exception) {
-                      Toast.makeText(this, "Erreur : ${e.message}", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              private fun openDownloads() {
-                  try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                  catch (_: Exception) { Toast.makeText(this, "Ouvrez Fichiers > Telechargements", Toast.LENGTH_SHORT).show() }
-              }
-
-              private fun getFavArray(): JSONArray {
-                  val raw = prefs().getString("favs", "[]") ?: "[]"
-                  return try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
-              }
-
-              private fun saveFavArray(arr: JSONArray) {
-                  prefs().edit().putString("favs", arr.toString()).apply()
-              }
-
-              private fun showFavoritesDialog() {
-                  val tab = currentTab() ?: return
-                  val canSave = tab.currentUrl.startsWith("http://") || tab.currentUrl.startsWith("https://")
-                  val arr = getFavArray()
-                  val names = Array(arr.length()) { i ->
-                      val o = arr.getJSONObject(i)
-                      "${o.optString("title")} (${o.optString("url")})"
-                  }
-                  val builder = AlertDialog.Builder(this).setTitle("Favoris (Mode Public)")
-                  if (names.isEmpty()) builder.setMessage("Aucun favori enregistre.")
-                  else builder.setItems(names) { _, idx -> tab.webView.loadUrl(arr.getJSONObject(idx).getString("url")) }
-                  if (canSave) {
-                      builder.setPositiveButton("+ Sauver cette page") { _, _ ->
-                          arr.put(JSONObject().put("title", tab.title.take(25)).put("url", tab.currentUrl))
-                          saveFavArray(arr)
-                          Toast.makeText(this, "Ajoute aux favoris !", Toast.LENGTH_SHORT).show()
-                      }
-                  }
-                  if (arr.length() > 0) {
-                      builder.setNeutralButton("Tout effacer") { _, _ -> saveFavArray(JSONArray()); if (!tab.currentUrl.startsWith("http")) loadHome(tab) }
-                  }
-                  builder.setNegativeButton("Fermer", null).show()
-              }
-
-              private fun toggleCurrentTabPrivacy() {
-                  val tab = currentTab() ?: return
-                  if (tab.isPrivate) {
-                      clearAllPrivateData(false)
-                      tab.isPrivate = false
-                      Toast.makeText(this, "Onglet passe en Mode Public", Toast.LENGTH_SHORT).show()
-                  } else {
-                      tab.isPrivate = true
-                      Toast.makeText(this, "Onglet passe en Mode Prive", Toast.LENGTH_SHORT).show()
-                  }
-                  CookieManager.getInstance().setAcceptThirdPartyCookies(tab.webView, !tab.isPrivate)
-                  tab.webView.settings.saveFormData = !tab.isPrivate
-                  updateTabUI(tab)
-                  if (!tab.currentUrl.startsWith("http")) loadHome(tab)
-              }
-
-              private fun toggleEcoMode() {
-                  val tab = currentTab() ?: return
-                  tab.isEco = !tab.isEco
-                  tab.webView.settings.loadsImagesAutomatically = !tab.isEco
-                  tab.webView.settings.blockNetworkImage = tab.isEco
-                  updateTabUI(tab)
-                  tab.webView.reload()
-              }
-
-              private fun cycleSearchEngine() {
-                  searchEngine = (searchEngine + 1) % 5
-                  engineBtn.text = when (searchEngine) { 0 -> "DDG"; 1 -> "Brave"; 2 -> "Start"; 3 -> "Qwant"; else -> "Google" }
-              }
-
-              private fun navigateTo(raw: String) {
-                  val tab = currentTab() ?: return
-                  val q = raw.trim(); if (q.isEmpty()) return
-                  val isUrl = !q.contains(" ") && (q.startsWith("http://") || q.startsWith("https://") || q.contains("."))
-                  val target = if (isUrl) {
-                      val u = if (q.startsWith("http://") || q.startsWith("https://")) q else "https://$q"
-                      stripTrackers(u)
-                  } else {
-                      val enc = URLEncoder.encode(q, "UTF-8")
-                      when (searchEngine) {
-                          0 -> "https://duckduckgo.com/?q=$enc"
-                          1 -> "https://search.brave.com/search?q=$enc"
-                          2 -> "https://www.startpage.com/do/search?q=$enc"
-                          3 -> "https://www.qwant.com/?q=$enc"
-                          else -> "https://www.google.com/search?q=$enc"
-                      }
-                  }
-                  tab.webView.loadUrl(target)
-              }
-
-              private fun esc(s: String): String {
-                  return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
-              }
-
-              private fun loadHome(tab: BrowserTab) {
-                  tab.currentUrl = ""
-                  tab.title = "Accueil"
-                  if (tab == currentTab()) updateTabUI(tab)
-                  val sb = StringBuilder()
-                  sb.append("<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>")
-                  sb.append("<style>body{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui;padding:18px;}h2{color:#38bdf8;margin:4px 0;text-align:center;font-size:20px;}.sub{color:#94a3b8;font-size:12px;text-align:center;margin-bottom:14px;}.sec{font-size:12px;color:#38bdf8;font-weight:bold;margin:14px 0 8px;text-transform:uppercase;}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}a.card{display:block;background:#1e293b;color:#fff;text-decoration:none;padding:11px;border-radius:10px;border:1px solid #334155;font-size:13px;}a.card small{display:block;color:#94a3b8;font-size:10px;margin-top:2px;}.prot{background:#111827;border:1px solid #1e293b;border-radius:10px;padding:12px;font-size:12px;line-height:1.5;margin-top:14px;color:#cbd5e1;}</style></head><body>")
-                  sb.append("<h2>Bienvenue dans kele-navigateur</h2>")
-                  sb.append("<div class='sub'>Navigation ").append(if (tab.isPrivate) "Privee (0 trace)" else "Publique").append(" • Multi-onglets • Sans pub</div>")
-
-                  if (!tab.isPrivate) {
-                      val favs = getFavArray()
-                      if (favs.length() > 0) {
-                          sb.append("<div class='sec'>Mes Favoris Publics</div><div class='grid'>")
-                          for (i in 0 until favs.length()) {
-                              val o = favs.getJSONObject(i)
-                              sb.append("<a class='card' href='").append(esc(o.optString("url", ""))).append("'><b>").append(esc(o.optString("title", "Site"))).append("</b><small>Favori</small></a>")
-                          }
-                          sb.append("</div>")
-                      }
-                  }
-
-                  sb.append("<div class='sec'>Moteurs de recherche</div><div class='grid'>")
-                  sb.append("<a class='card' href='https://duckduckgo.com'><b>DuckDuckGo</b><small>Confidentiel</small></a>")
-                  sb.append("<a class='card' href='https://search.brave.com'><b>Brave Search</b><small>Independant</small></a>")
-                  sb.append("<a class='card' href='https://www.startpage.com'><b>Startpage</b><small>Prive</small></a>")
-                  sb.append("<a class='card' href='https://www.qwant.com'><b>Qwant</b><small>Sans tracking</small></a>")
-                  sb.append("</div>")
-
-                  sb.append("<div class='sec'>Telechargements & Portails surs</div><div class='grid'>")
-                  sb.append("<a class='card' href='https://f-droid.org'><b>F-Droid</b><small>Apps Android libres</small></a>")
-                  sb.append("<a class='card' href='https://www.apkmirror.com'><b>APKMirror</b><small>APK verifies</small></a>")
-                  sb.append("<a class='card' href='https://archive.org'><b>Archive.org</b><small>Livres, audio, videos</small></a>")
-                  sb.append("<a class='card' href='https://fr.wikipedia.org'><b>Wikipedia</b><small>Encyclopedie</small></a>")
-                  sb.append("<a class='card' href='https://github.com'><b>GitHub</b><small>Projets Open Source</small></a>")
-                  sb.append("<a class='card' href='https://www.google.com'><b>Google</b><small>Recherche classique</small></a>")
-                  sb.append("</div>")
-
-                  sb.append("<div class='prot'><b>Protections actives :</b><br>- Bloqueur pubs, traqueurs et crypto-mineurs<br>- Safe Browsing + HTTPS + nettoyeur URL espions<br>- Onglets [1] + Menu Parametres (:) avec PIN, PC, Mode Nuit, JS ON/OFF</div>")
-                  sb.append("</body></html>")
-                  tab.webView.loadDataWithBaseURL(null, sb.toString(), "text/html", "utf-8", null)
-              }
-
-              private fun clearAllPrivateData(notify: Boolean) {
-                  CookieManager.getInstance().removeAllCookies(null)
-                  CookieManager.getInstance().flush()
-                  WebStorage.getInstance().deleteAllData()
-                  tabs.forEach {
-                      it.webView.clearHistory(); it.webView.clearCache(true); it.webView.clearFormData()
-                  }
-                  if (notify) {
-                      Toast.makeText(this, "Historique, cache et cookies effaces !", Toast.LENGTH_SHORT).show()
-                      currentTab()?.let { loadHome(it) }
-                  }
-              }
-
-              private fun hideKeyboard() {
-                  (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlInput.windowToken, 0)
-              }
-
-              override fun onDestroy() {
-                  if (tabs.any { it.isPrivate }) clearAllPrivateData(false)
-                  tabs.forEach { it.webView.destroy() }
-                  super.onDestroy()
-              }
-          }
-          """.replace("__PKG__", pkg)
+          if code_mode == "kotlin" and os.path.exists("src/MainActivity.kt"):
+              with open("src/MainActivity.kt", "r") as f:
+                  kt = f.read()
+              if re.match(r"^\s*package\s+[\w.]+", kt):
+                  kt = re.sub(r"^\s*package\s+[\w.]+", f"package {pkg}", kt, count=1)
+              else:
+                  kt = f"package {pkg}\n\n" + kt
+              with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
+                  f.write(kt)
+          elif code_mode == "java" and os.path.exists("src/MainActivity.java"):
+              with open("src/MainActivity.java", "r") as f:
+                  jv = f.read()
+              if re.match(r"^\s*package\s+[\w.]+;", jv):
+                  jv = re.sub(r"^\s*package\s+[\w.]+;", f"package {pkg};", jv, count=1)
+              else:
+                  jv = f"package {pkg};\n\n" + jv
+              with open(os.path.join(pkg_path, "MainActivity.java"), "w") as f:
+                  f.write(jv)
           elif enable_mesh:
+              url_json = json.dumps(app_url)
               kt_code = r"""package __PKG__
 
           import android.Manifest
@@ -1298,7 +510,10 @@ jobs:
               }
           }
           """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
+              with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
+                  f.write(kt_code)
           else:
+              url_json = json.dumps(app_url)
               kt_code = r"""package __PKG__
 
           import android.annotation.SuppressLint
@@ -1372,9 +587,8 @@ jobs:
               }
           }
           """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
-
-          with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
-              f.write(kt_code)
+              with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
+                  f.write(kt_code)
           PYEOF
 
       - name: Compiler Release sécurisé (APK et AAB)
@@ -1394,13 +608,12 @@ jobs:
           fi
           mkdir -p dist
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk dist/app-release.apk
-            cp app/build/outputs/apk/release/app-release.apk dist/app-debug.apk
+            cp app/build/outputs/apk/release/app-release.apk "dist/${SAFE_NAME}.apk"
           else
-            cp app/build/outputs/apk/debug/app-debug.apk dist/app-debug.apk
+            cp app/build/outputs/apk/debug/app-debug.apk "dist/${SAFE_NAME}.apk"
           fi
           if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
-            cp app/build/outputs/bundle/release/app-release.aab dist/app-release.aab
+            cp app/build/outputs/bundle/release/app-release.aab "dist/${SAFE_NAME}.aab"
           fi
 
       - name: Sauvegarder dans Artifacts
