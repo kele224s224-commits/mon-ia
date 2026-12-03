@@ -1,6 +1,269 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Android Cloud Studio Pro</title>
+  <style>
+    :root {
+      --bg: #1e1f22; --bar: #2b2d30; --border: #393b40;
+      --accent: #3574f0; --green: #59a869; --text: #bcbec4;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    header {
+      background: var(--bar); height: 48px; display: flex;
+      align-items: center; justify-content: space-between; padding: 0 10px;
+      border-bottom: 1px solid var(--border); gap: 6px;
+    }
+    .h-btn {
+      background: #393b40; border: none; color: #fff; border-radius: 5px;
+      padding: 6px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .tabs { display: flex; background: #141416; border-bottom: 1px solid var(--border); }
+    .tab {
+      flex: 1; padding: 10px 0; border: none; background: transparent;
+      color: #888; font-size: 12px; cursor: pointer; text-align: center;
+    }
+    .tab.active { color: #fff; background: var(--bg); border-bottom: 2px solid var(--accent); font-weight: bold; }
+    .content { flex: 1; display: none; flex-direction: column; overflow: hidden; }
+    .content.active { display: flex; }
+
+    #codeArea {
+      flex: 1; background: var(--bg); color: #e2e8f0; border: none;
+      padding: 10px; font-family: monospace; font-size: 13px; resize: none; outline: none; line-height: 1.45;
+    }
+    .toolbar {
+      display: flex; background: var(--bar); overflow-x: auto; padding: 5px; gap: 5px;
+      border-top: 1px solid var(--border);
+    }
+    .t-btn { background: #393b40; color: #fff; border: none; border-radius: 4px; padding: 6px 11px; font-family: monospace; font-size: 13px; }
+
+    #viewPreview { align-items: center; justify-content: center; background: #000; padding: 10px; flex: 1; display: flex; }
+    iframe { width: 100%; max-width: 350px; height: 95%; border: 6px solid var(--bar); border-radius: 20px; background: #fff; }
+
+    .config-pane { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    label { font-size: 12px; color: #fff; margin-bottom: 3px; display: block; }
+    input[type="text"], input[type="number"], input[type="password"], input[type="url"] {
+      background: #141416; border: 1px solid var(--border);
+      color: #fff; padding: 9px; border-radius: 6px; font-size: 13px; width: 100%;
+    }
+    .icon-row { display: flex; align-items: center; gap: 10px; background: #26282c; padding: 8px; border-radius: 8px; }
+    #iconPreview { width: 46px; height: 46px; border-radius: 10px; background: #141416; object-fit: cover; border: 1px solid var(--border); }
+    .checkboxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+    .check-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #fff; background: #26282c; padding: 7px; border-radius: 6px; }
+    .browser-box { grid-column: 1 / -1; background: #2e1065; border: 1px solid #9333ea; }
+    .mesh-box { grid-column: 1 / -1; background: #1a332a; border: 1px solid #2e6b53; }
+    .aab-box { grid-column: 1 / -1; background: #252940; border: 1px solid #4c5bb5; }
+
+    .btn-build {
+      background: var(--green); color: #fff; border: none;
+      border-radius: 6px; padding: 13px; font-size: 14px; font-weight: bold; cursor: pointer; margin-top: 6px;
+    }
+    .btn-build:disabled { background: #555; cursor: not-allowed; }
+    #statusBox {
+      background: #141416; border: 1px solid var(--border);
+      padding: 10px; border-radius: 6px; font-family: monospace; font-size: 12px;
+      color: #4af626; min-height: 55px; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* Menu Modèles */
+    #tplModal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+      z-index: 40; align-items: center; justify-content: center; padding: 16px;
+    }
+    #tplModal.open { display: flex; }
+    .tpl-card {
+      background: var(--bar); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 350px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .tpl-item {
+      background: #141416; border: 1px solid var(--border); color: #fff; padding: 11px;
+      border-radius: 8px; text-align: left; cursor: pointer; font-size: 13px;
+    }
+    .tpl-item small { display: block; color: #94a3b8; font-size: 11px; margin-top: 2px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <b style="color:#fff; font-size:13px;">Studio Mobile Pro</b>
+    <div style="display:flex; gap:5px;">
+      <button class="h-btn" style="background:#3574f0;" onclick="openTplModal()">📚 Modèles</button>
+      <label class="h-btn" style="margin:0; cursor:pointer;">📂<input type="file" accept=".html,.htm" hidden onchange="importerHtml(event)"></label>
+      <button class="h-btn" onclick="exporterHtml()">💾</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" id="btnTabCode" onclick="switchTab('tabCode')">💻 Code</button>
+    <button class="tab" id="btnTabPreview" onclick="switchTab('tabPreview')">📱 Émulateur</button>
+    <button class="tab" id="btnTabConfig" onclick="switchTab('tabConfig')">⚙️ Build APK</button>
+  </div>
+
+  <!-- ONGLET 1 : CODE -->
+  <div id="tabCode" class="content active">
+    <textarea id="codeArea" spellcheck="false"></textarea>
+    <div class="toolbar">
+      <button class="t-btn" onclick="addText('{')">{</button>
+      <button class="t-btn" onclick="addText('}')">}</button>
+      <button class="t-btn" onclick="addText('<')">&lt;</button>
+      <button class="t-btn" onclick="addText('>')">&gt;</button>
+      <button class="t-btn" onclick="addText('()')">()</button>
+      <button class="t-btn" onclick="addText(';')">;</button>
+      <button class="t-btn" onclick="addText('&quot;')">"</button>
+      <button class="t-btn" onclick="addText('=')">=</button>
+    </div>
+  </div>
+
+  <!-- ONGLET 2 : ÉMULATEUR -->
+  <div id="tabPreview" class="content">
+    <div id="viewPreview">
+      <iframe id="screen"></iframe>
+    </div>
+  </div>
+
+  <!-- ONGLET 3 : BUILD APK / AAB -->
+  <div id="tabConfig" class="content">
+    <div class="config-pane">
+      <div>
+        <label>Nom de l'application :</label>
+        <input type="text" id="cfgName" value="Mon Application">
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <div style="flex:1;">
+          <label>ID Paquet (minuscules uniquement) :</label>
+          <input type="text" id="cfgPackage" value="com.soumah.app">
+        </div>
+        <div style="width:70px;">
+          <label>Version :</label>
+          <input type="text" id="cfgVersion" value="1.0.0">
+        </div>
+        <div style="width:58px;">
+          <label>Build #</label>
+          <input type="number" id="cfgVCode" value="1" min="1">
+        </div>
+      </div>
+
+      <div>
+        <label>Logo de l'application (optionnel) :</label>
+        <div class="icon-row">
+          <img id="iconPreview" alt="" />
+          <label class="h-btn" style="margin:0; cursor:pointer; background:#3574f0;">🖼️ Choisir un logo<input type="file" accept="image/*" hidden onchange="chargerLogo(event)"></label>
+          <button class="h-btn" type="button" onclick="supprimerLogo()">✕</button>
+          <span id="iconLabel" style="font-size:11px; color:#aaa;">Logo par défaut</span>
+        </div>
+      </div>
+
+      <div>
+        <label>🌐 Mode Site Web → APK (laisser vide pour utiliser l'onglet Code) :</label>
+        <input type="url" id="cfgUrl" placeholder="https://mon-site-web.com">
+      </div>
+
+      <div>
+        <label>Type d'application & Format :</label>
+        <div class="checkboxes">
+          <label class="check-item browser-box">
+            <input type="checkbox" id="cfgBrowser" onchange="onBrowserToggle()"> 🛡️ Compiler le Navigateur Sécurisé Pro (Kele-Navigateur)
+          </label>
+          <label class="check-item mesh-box">
+            <input type="checkbox" id="permMesh"> 📡 Réseau Hors Ligne (Bluetooth + Wi-Fi Direct Mesh)
+          </label>
+          <label class="check-item aab-box">
+            <input type="checkbox" id="cfgAab"> 📦 Générer aussi le fichier .AAB (Play Store)
+          </label>
+          <label class="check-item"><input type="checkbox" id="permCam"> 📷 Caméra</label>
+          <label class="check-item"><input type="checkbox" id="permGPS"> 📍 GPS</label>
+          <label class="check-item"><input type="checkbox" id="permAudio"> 🎙️ Micro</label>
+          <label class="check-item"><input type="checkbox" id="permStorage" checked> 💾 Galerie / Vidéos</label>
+        </div>
+      </div>
+
+      <hr style="border-color:var(--border); width:100%;">
+
+      <div style="display:flex; gap:8px;">
+        <div style="flex:1;">
+          <label>Utilisateur GitHub :</label>
+          <input type="text" id="ghUser" placeholder="ex: kele224s224-commits">
+        </div>
+        <div style="flex:1;">
+          <label>Nom du dépôt :</label>
+          <input type="text" id="ghRepo" placeholder="ex: mon-ia">
+        </div>
+        <div style="width:75px;">
+          <label>Branche :</label>
+          <input type="text" id="ghBranch" value="main">
+        </div>
+      </div>
+
+      <div>
+        <label>Clé secrète GitHub (Token ghp_...) :</label>
+        <div style="display:flex; gap:6px;">
+          <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxx" style="flex:1;">
+          <button class="h-btn" onclick="toggleToken()" type="button">👁️</button>
+        </div>
+      </div>
+
+      <button class="btn-build" id="buildBtn" onclick="lancerFabrication()">🚀 COMPILER MON APPLICATION</button>
+
+      <div id="statusBox">Prêt. Choisis un modèle dans 📚 Modèles ou édite ton code, puis compile !</div>
+      <div id="downloadZone"></div>
+    </div>
+  </div>
+
+  <!-- MODAL DES MODÈLES -->
+  <div id="tplModal" onclick="if(event.target===this)closeTplModal()">
+    <div class="tpl-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="color:#fff;">Choisir un modèle prêt</strong>
+        <button class="h-btn" onclick="closeTplModal()">✕</button>
+      </div>
+      <button class="tpl-item" onclick="applyTemplate('mesh')">
+        <b>📡 Chat Hors Ligne (Mesh)</b>
+        <small>Messages et photos par Bluetooth / Wi-Fi Direct sans Internet</small>
+      </button>
+      <button class="tpl-item" onclick="applyTemplate('cine')">
+        <b>🎬 Kele-Ciné Pro (Films & Vidéos)</b>
+        <small>Catalogue libre Internet Archive + choix de taille + vidéos locales</small>
+      </button>
+      <button class="tpl-item" onclick="applyTemplate('tok')">
+        <b>🎵 Kele-Tok (Style TikTok)</b>
+        <small>Flux vertical plein écran, likes, commentaires, publication vidéo</small>
+      </button>
+      <button class="tpl-item" onclick="applyTemplate('blank')">
+        <b>✨ Page vierge (Démarrer à zéro)</b>
+        <small>Modèle HTML simple pour créer une toute nouvelle appli</small>
+      </button>
+    </div>
+  </div>
+
+<script>
+  const TPL_BLANK = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mon Application</title>
+  <style>
+    body { margin:0; font-family:system-ui; background:#0f172a; color:#fff; text-align:center; padding:30px; }
+    button { background:#38bdf8; color:#000; border:none; padding:12px 22px; border-radius:10px; font-weight:bold; font-size:15px; }
+  </style>
+</head>
+<body>
+  <h2>Bonjour !</h2>
+  <p>Mon application est installée sur Android.</p>
+  <button onclick="alert('Bravo !')">Tester</button>
+</body>
+</html>`;
+
+  const TPL_MESH = `<!DOCTYPE html>
+<html lang="fr">
+<head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Réseau Hors Connexion</title>
@@ -10,42 +273,31 @@
     body { display: flex; flex-direction: column; }
     header { background: #075e54; color: #fff; padding: 12px 14px; flex-shrink: 0; }
     .sub { font-size: 12px; opacity: 0.92; margin-top: 2px; }
-    #loginBox {
-      padding: 24px; margin: auto; background: #fff; border-radius: 12px;
-      width: 88%; max-width: 360px; box-shadow: 0 2px 10px rgba(0,0,0,0.15);
-    }
-    #loginBox input { width: 100%; padding: 11px; margin: 10px 0; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; }
-    #loginBox button { width: 100%; padding: 12px; background: #075e54; color: #fff; border: none; border-radius: 8px; font-weight: bold; font-size: 15px; }
+    #loginBox { padding: 24px; margin: auto; background: #fff; border-radius: 12px; width: 88%; max-width: 360px; }
+    #loginBox input { width: 100%; padding: 11px; margin: 10px 0; border: 1px solid #ccc; border-radius: 8px; }
+    #loginBox button { width: 100%; padding: 12px; background: #075e54; color: #fff; border: none; border-radius: 8px; font-weight: bold; }
     #chatScreen { display: none; flex-direction: column; height: 100%; width: 100%; }
-    #messages {
-      flex: 1; min-height: 0; overflow-y: auto; padding: 12px;
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .msg { max-width: 82%; padding: 8px 12px; border-radius: 10px; background: #fff; font-size: 14px; word-wrap: break-word; box-shadow: 0 1px 1px rgba(0,0,0,0.12); }
+    #messages { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 82%; padding: 8px 12px; border-radius: 10px; background: #fff; font-size: 14px; }
     .mine { align-self: flex-end; background: #dcf8c6; }
     .author { font-size: 11px; font-weight: bold; color: #075e54; margin-bottom: 3px; }
     .meta { font-size: 10px; color: #666; text-align: right; margin-top: 4px; }
     .msg img { max-width: 100%; border-radius: 6px; margin-top: 4px; display: block; }
-    form {
-      display: flex; gap: 6px; padding: 8px 10px; background: #f0f0f0;
-      align-items: center; flex-shrink: 0; border-top: 1px solid #ddd;
-    }
-    input[type="text"] { flex: 1; padding: 10px 14px; border: 1px solid #ccc; border-radius: 20px; font-size: 15px; outline: none; background: #fff; }
-    .btn { background: #075e54; color: #fff; border: none; border-radius: 20px; padding: 10px 14px; font-weight: bold; font-size: 14px; cursor: pointer; }
+    form { display: flex; gap: 6px; padding: 8px 10px; background: #f0f0f0; align-items: center; flex-shrink: 0; }
+    input[type="text"] { flex: 1; padding: 10px 14px; border: 1px solid #ccc; border-radius: 20px; }
+    .btn { background: #075e54; color: #fff; border: none; border-radius: 20px; padding: 10px 14px; font-weight: bold; }
   </style>
 </head>
 <body>
-
   <div id="loginBox">
-    <h3 style="margin-top:0;">Inscription locale</h3>
-    <input type="text" id="usernameInput" placeholder="Ton nom ou numéro" />
-    <button onclick="saveUser()">Entrer sur le réseau</button>
+    <h3>Inscription locale</h3>
+    <input type="text" id="usernameInput" placeholder="Nom ou numéro" />
+    <button onclick="saveUser()">Entrer</button>
   </div>
-
   <div id="chatScreen">
     <header>
       <strong id="headerName">Réseau Local</strong>
-      <div class="sub" id="netStatus">Initialisation du réseau...</div>
+      <div class="sub" id="netStatus">Initialisation...</div>
     </header>
     <div id="messages"></div>
     <form id="chatForm">
@@ -54,22 +306,15 @@
       <button type="submit" class="btn">Envoyer</button>
     </form>
   </div>
-
   <script>
     let currentUser = localStorage.getItem('mesh_user') || '';
     let packets = JSON.parse(localStorage.getItem('mesh_packets') || '[]');
-    let seenIds = new Set(packets.map(p => p.id));
-
+    let seenIds = new Set(packets.map(function(p){ return p.id; }));
     if (currentUser) startApp();
-
     function saveUser() {
       const n = document.getElementById('usernameInput').value.trim();
-      if (!n) return;
-      currentUser = n;
-      localStorage.setItem('mesh_user', n);
-      startApp();
+      if (!n) return; currentUser = n; localStorage.setItem('mesh_user', n); startApp();
     }
-
     function startApp() {
       document.getElementById('loginBox').style.display = 'none';
       document.getElementById('chatScreen').style.display = 'flex';
@@ -77,112 +322,641 @@
       renderAll();
       if (window.AndroidMesh) updateStatus(AndroidMesh.getPeersCount());
     }
-
     function renderAll() {
-      const box = document.getElementById('messages');
-      box.innerHTML = '';
-      packets.forEach(p => {
-        const d = document.createElement('div');
-        d.className = 'msg' + (p.sender === currentUser ? ' mine' : '');
-        const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-        d.innerHTML = '<div class="author">' + esc(p.sender) + '</div>'
-          + (p.text ? '<div>' + esc(p.text) + '</div>' : '')
-          + (p.image ? '<img src="' + p.image + '" />' : '')
-          + '<div class="meta">' + p.time + ' • ' + (p.relayed ? '✓✓' : '🕒') + '</div>';
+      const box = document.getElementById('messages'); box.innerHTML = '';
+      packets.forEach(function(p) {
+        const d = document.createElement('div'); d.className = 'msg' + (p.sender === currentUser ? ' mine' : '');
+        const esc = function(s){ return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; }); };
+        d.innerHTML = '<div class="author">' + esc(p.sender) + '</div>' + (p.text ? '<div>' + esc(p.text) + '</div>' : '')
+          + (p.image ? '<img src="' + p.image + '" />' : '') + '<div class="meta">' + p.time + ' • ' + (p.relayed ? '✓✓' : '🕒') + '</div>';
         box.appendChild(d);
       });
       box.scrollTop = box.scrollHeight;
     }
-
     function createAndSend(text, img) {
-      const pkt = {
-        id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        sender: currentUser,
-        text: text,
-        image: img,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        relayed: false
-      };
-      seenIds.add(pkt.id);
-      packets.push(pkt);
-      localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80)));
-      pushPending();
-      renderAll();
+      const pkt = { id: Date.now() + '_' + Math.random().toString(36).slice(2,6), sender: currentUser, text: text, image: img, time: new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), relayed: false };
+      seenIds.add(pkt.id); packets.push(pkt); localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80)));
+      pushPending(); renderAll();
     }
-
     function pushPending() {
       if (!window.AndroidMesh || AndroidMesh.getPeersCount() === 0) return;
-      packets.forEach(p => {
-        if (!p.relayed) {
-          AndroidMesh.broadcastPacket(JSON.stringify(p));
-          p.relayed = true;
-        }
-      });
-      localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80)));
-      renderAll();
+      packets.forEach(function(p){ if (!p.relayed) { AndroidMesh.broadcastPacket(JSON.stringify(p)); p.relayed = true; } });
+      localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80))); renderAll();
     }
-
     window.onPacketReceived = function(str) {
-      try {
-        const p = JSON.parse(str);
-        if (seenIds.has(p.id)) return;
-        seenIds.add(p.id);
-        p.relayed = true;
-        packets.push(p);
-        localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80)));
-        renderAll();
-        if (window.AndroidMesh && AndroidMesh.getPeersCount() > 1) {
-          AndroidMesh.broadcastPacket(str);
-        }
-      } catch (e) {}
+      const p = JSON.parse(str); if (seenIds.has(p.id)) return;
+      seenIds.add(p.id); p.relayed = true; packets.push(p); localStorage.setItem('mesh_packets', JSON.stringify(packets.slice(-80)));
+      renderAll(); if (window.AndroidMesh && AndroidMesh.getPeersCount() > 1) AndroidMesh.broadcastPacket(str);
     };
-
-    window.onPeersChanged = function(c) {
-      updateStatus(c);
-      if (c > 0) pushPending();
-    };
-
-    window.onMeshLog = function(msg) {
-      if (window.AndroidMesh && AndroidMesh.getPeersCount() > 0) return;
-      document.getElementById('netStatus').textContent = msg;
-    };
-
+    window.onPeersChanged = function(c) { updateStatus(c); if (c > 0) pushPending(); };
+    window.onMeshLog = function(m) { if (window.AndroidMesh && AndroidMesh.getPeersCount() > 0) return; document.getElementById('netStatus').textContent = m; };
     function updateStatus(c) {
-      if (c === 0 && window.AndroidMesh && AndroidMesh.getMeshStatus) {
-        document.getElementById('netStatus').textContent = AndroidMesh.getMeshStatus();
-        return;
-      }
+      if (c === 0 && window.AndroidMesh && AndroidMesh.getMeshStatus) { document.getElementById('netStatus').textContent = AndroidMesh.getMeshStatus(); return; }
       const net = window.AndroidMesh && AndroidMesh.hasInternet() ? 'Internet OK' : 'Hors ligne';
       document.getElementById('netStatus').textContent = c + ' appareil(s) proche(s) • ' + net;
     }
-
-    document.getElementById('chatForm').addEventListener('submit', e => {
-      e.preventDefault();
-      const inp = document.getElementById('textInput');
-      if (!inp.value.trim()) return;
-      createAndSend(inp.value.trim(), null);
-      inp.value = '';
+    document.getElementById('chatForm').addEventListener('submit', function(e) {
+      e.preventDefault(); const inp = document.getElementById('textInput');
+      if (!inp.value.trim()) return; createAndSend(inp.value.trim(), null); inp.value = '';
     });
+    document.getElementById('imgInput').addEventListener('change', function(e) {
+      const f = e.target.files[0]; if (!f) return; const r = new FileReader();
+      r.onload = function(ev) { const img = new Image(); img.onload = function() {
+        const c = document.createElement('canvas'); const s = Math.min(1, 280 / img.width);
+        c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        createAndSend('', c.toDataURL('image/jpeg', 0.45));
+      }; img.src = ev.target.result; }; r.readAsDataURL(f); e.target.value = '';
+    });
+  <\/script>
+</body>
+</html>`;
 
-    document.getElementById('imgInput').addEventListener('change', e => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const r = new FileReader();
-      r.onload = ev => {
-        const img = new Image();
-        img.onload = () => {
-          const c = document.createElement('canvas');
-          const s = Math.min(1, 280 / img.width);
-          c.width = img.width * s;
-          c.height = img.height * s;
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          createAndSend('', c.toDataURL('image/jpeg', 0.45));
-        };
-        img.src = ev.target.result;
+  const TPL_CINE = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kele-Ciné Pro</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    html, body { margin: 0; padding: 0; background: #090d16; color: #f8fafc; height: 100%; overflow-x: hidden; }
+    header { position: sticky; top: 0; z-index: 20; background: rgba(9,13,22,0.96); padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #1e293b; }
+    .brand { font-size: 18px; font-weight: 900; color: #ef4444; }
+    .brand span { color: #fff; }
+    .btn-red { background: #ef4444; color: #fff; border: none; border-radius: 18px; padding: 7px 12px; font-size: 12px; font-weight: bold; }
+    .btn-dark { background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 18px; padding: 7px 11px; font-size: 12px; font-weight: 600; }
+    .search-row { display: flex; gap: 6px; padding: 10px 14px 4px; }
+    #searchInput { flex: 1; padding: 10px 14px; border-radius: 22px; border: 1px solid #334155; background: #151c2c; color: #fff; font-size: 14px; outline: none; }
+    .cats { display: flex; gap: 7px; overflow-x: auto; padding: 8px 14px; scrollbar-width: none; }
+    .cat { background: #151c2c; color: #cbd5e1; border: 1px solid #1e293b; border-radius: 18px; padding: 7px 13px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .cat.active { background: #ef4444; color: #fff; border-color: #ef4444; }
+    #statusLine { padding: 4px 14px 8px; font-size: 11px; color: #94a3b8; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; padding: 0 14px 80px; }
+    .card { background: #131a2a; border-radius: 11px; overflow: hidden; border: 1px solid #1e293b; display: flex; flex-direction: column; }
+    .poster { height: 150px; background: #1e293b; background-size: cover; background-position: center; position: relative; }
+    .badge { position: absolute; top: 7px; right: 7px; background: rgba(0,0,0,0.78); color: #facc15; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 5px; }
+    .card-body { padding: 8px 10px; }
+    .card-title { font-size: 12.5px; font-weight: bold; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card-meta { font-size: 10.5px; color: #94a3b8; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(5,8,15,0.96); z-index: 50; flex-direction: column; overflow-y: auto; padding: 14px; }
+    .modal.open { display: flex; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    video { width: 100%; border-radius: 10px; background: #000; max-height: 240px; }
+    .controls-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+    .file-list { display: flex; flex-direction: column; gap: 7px; margin: 10px 0; }
+    .file-item { background: #151c2c; border: 1px solid #334155; border-radius: 9px; padding: 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+    .form-box { background: #151c2c; padding: 16px; border-radius: 12px; margin: auto; width: 100%; max-width: 380px; border: 1px solid #334155; }
+    .form-box input { width: 100%; padding: 10px; margin: 5px 0 11px; border-radius: 8px; border: 1px solid #334155; background: #090d16; color: #fff; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">KELE<span>CINÉ PRO</span></div>
+    <button class="btn-red" onclick="openAddModal()">+ Ajouter vidéo</button>
+  </header>
+  <div class="search-row">
+    <input type="text" id="searchInput" placeholder="Chercher sur Internet Archive..." />
+    <button class="btn-red" onclick="runSearch()">OK</button>
+  </div>
+  <div class="cats" id="catBar"></div>
+  <div id="statusLine">Chargement...</div>
+  <div class="grid" id="movieGrid"></div>
+  <div class="modal" id="playerModal">
+    <div class="modal-head"><strong id="pTitle">Lecture</strong><button class="btn-dark" onclick="closePlayer()">✕ Fermer</button></div>
+    <video id="videoEl" controls playsinline></video>
+    <div class="controls-row">
+      <button class="btn-dark" onclick="skip(-10)">⏪ -10s</button>
+      <button class="btn-dark" onclick="skip(10)">⏩ +10s</button>
+      <button class="btn-dark" onclick="cycleSpeed()" id="speedBtn">⚡ 1x</button>
+      <button class="btn-dark" onclick="toggleFav()" id="favBtn">☆ Ma Liste</button>
+    </div>
+    <div class="file-list" id="fileList"></div>
+    <p id="pDesc" style="font-size:12px; color:#cbd5e1;"></p>
+  </div>
+  <div class="modal" id="addModal">
+    <div class="form-box">
+      <div class="modal-head"><strong>Ajouter une vidéo</strong><button class="btn-dark" onclick="closeModal('addModal')">✕</button></div>
+      <input type="text" id="newTitle" placeholder="Titre" />
+      <input type="url" id="newUrl" placeholder="Lien vidéo (.mp4)" />
+      <input type="file" id="newFile" accept="video/*" />
+      <button class="btn-red" style="width:100%; padding:11px;" onclick="saveNewMovie()">Enregistrer</button>
+    </div>
+  </div>
+  <script>
+    const COLLECTIONS = [
+      { id: "pop", label: "🔥 Populaires", q: "collection:feature_films AND mediatype:movies" },
+      { id: "anim", label: "🎨 Animation", q: "collection:animationandcartoons AND mediatype:movies" },
+      { id: "scifi", label: "🚀 Sci-Fi", q: "collection:sci_fi_horror AND mediatype:movies" },
+      { id: "doc", label: "🌍 Docs", q: "collection:opensource_movies AND mediatype:movies" },
+      { id: "fav", label: "⭐ Ma Liste", q: "" },
+      { id: "mine", label: "🎬 Mes Vidéos", q: "" }
+    ];
+    let activeTab = "pop", items = [], currentItem = null, speedIdx = 1;
+    let customMovies = JSON.parse(localStorage.getItem("kcp_custom") || "[]");
+    let favItems = JSON.parse(localStorage.getItem("kcp_favs") || "[]");
+    let progressMap = JSON.parse(localStorage.getItem("kcp_prog") || "{}");
+    const speeds = [0.5, 1, 1.25, 1.5, 2];
+    function esc(s) { return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; }); }
+    function renderCats() {
+      const bar = document.getElementById("catBar"); bar.innerHTML = "";
+      COLLECTIONS.forEach(function(c) {
+        const b = document.createElement("button"); b.className = "cat" + (c.id === activeTab ? " active" : "");
+        b.textContent = c.label; b.onclick = function(){ activeTab = c.id; renderCats(); loadTab(); }; bar.appendChild(b);
+      });
+    }
+    async function loadTab() {
+      const st = document.getElementById("statusLine");
+      if (activeTab === "fav") { items = favItems; st.textContent = items.length + " favori(s)"; renderGrid(); return; }
+      if (activeTab === "mine") { items = customMovies; st.textContent = items.length + " vidéo(s)"; renderGrid(); return; }
+      const col = COLLECTIONS.find(function(x){ return x.id === activeTab; });
+      await searchArchive(col.q);
+    }
+    async function runSearch() {
+      const q = document.getElementById("searchInput").value.trim();
+      if (!q) return loadTab();
+      await searchArchive("(" + q.replace(/["()]/g, " ") + ") AND mediatype:movies");
+    }
+    async function searchArchive(query) {
+      const st = document.getElementById("statusLine"); st.textContent = "Recherche sur Internet Archive...";
+      try {
+        const res = await fetch("https://archive.org/advancedsearch.php?q=" + encodeURIComponent(query) + "&fl[]=identifier,title,year,description&sort[]=downloads+desc&rows=20&page=1&output=json");
+        const data = await res.json();
+        items = (data.response && data.response.docs ? data.response.docs : []).map(function(d) {
+          return { id: d.identifier, source: "archive", title: d.title || d.identifier, year: d.year || "", poster: "https://archive.org/services/img/" + d.identifier, desc: Array.isArray(d.description) ? d.description.join(" ") : (d.description || "") };
+        });
+        st.textContent = items.length + " film(s) libre(s)"; renderGrid();
+      } catch (e) { st.textContent = "Hors ligne. Utilisez Mes Vidéos."; items = customMovies; renderGrid(); }
+    }
+    function renderGrid() {
+      const g = document.getElementById("movieGrid"); g.innerHTML = "";
+      items.forEach(function(m) {
+        const c = document.createElement("div"); c.className = "card"; c.onclick = function(){ openItem(m); };
+        const bg = m.poster ? "background-image:url('" + esc(m.poster) + "')" : "background:#1e293b";
+        c.innerHTML = '<div class="poster" style="' + bg + '"><div class="badge">' + esc(m.year || "MP4") + '</div></div><div class="card-body"><div class="card-title">' + esc(m.title) + '</div><div class="card-meta">' + (m.source === 'archive' ? 'Libre' : 'Perso') + '</div></div>';
+        g.appendChild(c);
+      });
+    }
+    async function openItem(m) {
+      currentItem = m; document.getElementById("pTitle").textContent = m.title;
+      document.getElementById("pDesc").textContent = String(m.desc || "").replace(/<[^>]+>/g, "").slice(0, 400);
+      const listEl = document.getElementById("fileList");
+      document.getElementById("playerModal").classList.add("open"); updateFavBtn();
+      if (m.url) { renderFiles([{ name: m.title + ".mp4", url: m.url, size: 0 }]); playVideoUrl(m.url, m); return; }
+      listEl.innerHTML = "<div class='file-item'>Recherche des MP4...</div>";
+      try {
+        const res = await fetch("https://archive.org/metadata/" + encodeURIComponent(m.id));
+        const meta = await res.json();
+        const files = (meta.files || []).filter(function(f) {
+          const n = (f.name || "").toLowerCase(); return parseInt(f.size || "0", 10) > 100000 && (n.endsWith(".mp4") || n.endsWith(".webm"));
+        }).sort(function(a, b){ return parseInt(a.size || "0", 10) - parseInt(b.size || "0", 10); });
+        if (!files.length) { listEl.innerHTML = "<div class='file-item'>Aucun MP4 disponible.</div>"; return; }
+        const opts = files.slice(0, 4).map(function(f){ return { name: f.name, size: parseInt(f.size || "0", 10), url: "https://archive.org/download/" + encodeURIComponent(m.id) + "/" + encodeURIComponent(f.name) }; });
+        renderFiles(opts); playVideoUrl(opts[0].url, m);
+      } catch (e) { listEl.innerHTML = "<div class='file-item'>Erreur réseau.</div>"; }
+    }
+    function renderFiles(opts) {
+      const listEl = document.getElementById("fileList"); listEl.innerHTML = "";
+      opts.forEach(function(o) {
+        const sz = o.size ? Math.round(o.size / 1048576) + " Mo" : "Perso";
+        const r = document.createElement("div"); r.className = "file-item";
+        r.innerHTML = '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>' + sz + '</b> • ' + esc(o.name) + '</div><div style="display:flex;gap:5px;"><button class="btn-dark" onclick="playVideoUrl(\\'' + esc(o.url) + '\\', currentItem)">▶</button><a class="btn-red" style="text-decoration:none;" href="' + esc(o.url) + '" download target="_blank">⬇️</a></div>';
+        listEl.appendChild(r);
+      });
+    }
+    function playVideoUrl(u, m) {
+      const v = document.getElementById("videoEl"); v.src = u; speedIdx = 1; v.playbackRate = 1;
+      v.onloadedmetadata = function(){ if (progressMap[m.id] && progressMap[m.id] < v.duration - 5) v.currentTime = progressMap[m.id]; };
+      v.ontimeupdate = function(){ if (v.currentTime > 4) { progressMap[m.id] = Math.floor(v.currentTime); localStorage.setItem("kcp_prog", JSON.stringify(progressMap)); } };
+      v.play().catch(function(){});
+    }
+    function skip(s) { const v = document.getElementById("videoEl"); if (v.duration) v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + s)); }
+    function cycleSpeed() { speedIdx = (speedIdx + 1) % speeds.length; const s = speeds[speedIdx]; document.getElementById("videoEl").playbackRate = s; document.getElementById("speedBtn").textContent = "⚡ " + s + "x"; }
+    function closePlayer() { const v = document.getElementById("videoEl"); v.pause(); v.src = ""; closeModal("playerModal"); }
+    function toggleFav() {
+      if (!currentItem) return; const i = favItems.findIndex(function(x){ return x.id === currentItem.id; });
+      if (i >= 0) favItems.splice(i, 1); else favItems.unshift(currentItem);
+      localStorage.setItem("kcp_favs", JSON.stringify(favItems)); updateFavBtn();
+    }
+    function updateFavBtn() { if (currentItem) document.getElementById("favBtn").textContent = favItems.some(function(x){ return x.id === currentItem.id; }) ? "⭐ Dans Ma Liste" : "☆ Ma Liste"; }
+    function openAddModal() { document.getElementById("addModal").classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+    function saveNewMovie() {
+      const t = document.getElementById("newTitle").value.trim(), u = document.getElementById("newUrl").value.trim(), f = document.getElementById("newFile").files[0];
+      if (!t || (!u && !f)) return alert("Entre un titre et une vidéo.");
+      if (f) customMovies.unshift({ id: "loc_" + Date.now(), source: "local", title: t, url: URL.createObjectURL(f), desc: "Vidéo locale" });
+      else { customMovies.unshift({ id: "c_" + Date.now(), source: "custom", title: t, url: u, desc: "Lien ajouté" }); localStorage.setItem("kcp_custom", JSON.stringify(customMovies)); }
+      closeModal("addModal"); activeTab = "mine"; renderCats(); loadTab();
+    }
+    renderCats(); loadTab();
+  <\/script>
+</body>
+</html>`;
+
+  const TPL_TOK = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kele-Tok</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #000; color: #fff; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    #feed { flex: 1; min-height: 0; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
+    #feed::-webkit-scrollbar { display: none; }
+    .slide { height: 100%; width: 100%; scroll-snap-align: start; scroll-snap-stop: always; position: relative; background: #090d16; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .slide video, .slide iframe { width: 100%; height: 100%; object-fit: cover; border: none; background: #000; }
+    .tap-overlay { position: absolute; inset: 0; z-index: 2; }
+    .info-box { position: absolute; left: 12px; right: 74px; bottom: 18px; z-index: 4; text-shadow: 0 1px 4px #000; pointer-events: none; }
+    .author { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+    .caption { font-size: 13px; color: #f1f5f9; }
+    .actions-col { position: absolute; right: 10px; bottom: 20px; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 15px; }
+    .act-btn { background: none; border: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 3px; text-shadow: 0 1px 4px #000; }
+    .act-icon { width: 42px; height: 42px; border-radius: 50%; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+    .act-btn span { font-size: 11px; font-weight: 700; }
+    nav { height: 54px; background: #000; border-top: 1px solid #1e293b; display: flex; align-items: center; justify-content: space-around; flex-shrink: 0; }
+    .nav-btn { background: none; border: none; color: #94a3b8; font-size: 11px; display: flex; flex-direction: column; align-items: center; }
+    .nav-btn.active { color: #fff; font-weight: bold; }
+    .nav-btn b { font-size: 18px; }
+    .plus-btn { background: linear-gradient(90deg, #25f4ee, #fe2c55); padding: 2px; border-radius: 10px; border: none; }
+    .plus-inner { background: #fff; color: #000; font-weight: 900; font-size: 18px; padding: 2px 13px; border-radius: 8px; display: block; }
+    .sheet { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 30; flex-direction: column; justify-content: flex-end; }
+    .sheet.open { display: flex; }
+    .sheet-card { background: #111827; border-radius: 18px 18px 0 0; padding: 16px; max-height: 75%; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #334155; }
+    .full-view { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 18px 14px; background: #0b0f19; }
+    .full-view.open { display: block; }
+    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #334155; background: #020617; color: #fff; font-size: 14px; }
+    .btn-pink { background: #fe2c55; color: #fff; border: none; border-radius: 10px; padding: 11px 16px; font-weight: bold; }
+    .cmt-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 110px; }
+    .cmt-item { background: #1e293b; padding: 8px 11px; border-radius: 10px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="feed"></div>
+  <div id="profileView" class="full-view">
+    <h3 id="profName">@Soumah</h3>
+    <button class="btn-pink" onclick="editProfile()">✏️ Changer de nom</button>
+    <button class="btn-pink" style="background:#0f766e;" onclick="openCloudCfg()">☁️ Serveur Firebase</button>
+  </div>
+  <nav>
+    <button class="nav-btn active" onclick="showMain('feed')"><b>🏠</b>Accueil</button>
+    <button class="plus-btn" onclick="openPublish()"><span class="plus-inner">+</span></button>
+    <button class="nav-btn" onclick="showMain('profile')"><b>👤</b>Profil</button>
+  </nav>
+  <div class="sheet" id="cmtSheet" onclick="if(event.target===this)closeSheet('cmtSheet')">
+    <div class="sheet-card">
+      <div style="display:flex;justify-content:space-between;"><strong id="cmtTitle">Commentaires</strong><button onclick="closeSheet('cmtSheet')" style="background:none;border:none;color:#fff;">✕</button></div>
+      <div class="cmt-list" id="cmtList"></div>
+      <form onsubmit="sendComment(event)" style="display:flex;gap:6px;"><input type="text" id="cmtInput" placeholder="Commentaire..." /><button type="submit" class="btn-pink">OK</button></form>
+    </div>
+  </div>
+  <div class="sheet" id="pubSheet" onclick="if(event.target===this)closeSheet('pubSheet')">
+    <div class="sheet-card">
+      <div style="display:flex;justify-content:space-between;"><strong>Publier sur Kele-Tok</strong><button onclick="closeSheet('pubSheet')" style="background:none;border:none;color:#fff;">✕</button></div>
+      <input type="text" id="pubDesc" placeholder="Description #keletok" />
+      <input type="url" id="pubUrl" placeholder="Lien MP4 ou YouTube Shorts" />
+      <input type="file" id="pubFile" accept="video/*" />
+      <button class="btn-pink" onclick="publishVideo()">🚀 Publier</button>
+    </div>
+  </div>
+  <script>
+    const SAMPLE = [
+      { id: "d1", author: "KeleStudio", desc: "Bienvenue sur Kele-Tok ! Glisse vers le haut 🎬", url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4", likes: 120, comments: [] },
+      { id: "d2", author: "Animation3D", desc: "Big Buck Bunny • Vidéo libre 🐰", url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", likes: 85, comments: [] },
+      { id: "d3", author: "CineLibre", desc: "Sintel • Cinéma libre 🔥", url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4", likes: 210, comments: [] }
+    ];
+    let cloudUrl = localStorage.getItem("kt_cloud") || "", username = localStorage.getItem("kt_user") || "Soumah";
+    let localPosts = JSON.parse(localStorage.getItem("kt_posts") || "[]"), cloudPosts = [], isMuted = false, activeId = null, observer = null;
+    let likedIds = new Set(JSON.parse(localStorage.getItem("kt_likes") || "[]"));
+    function allPosts() { return localPosts.concat(cloudPosts, SAMPLE); }
+    function esc(s) { return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; }); }
+    function ytId(u) { const m = String(u).match(/(?:youtube\\.com\\/(?:watch\\?v=|shorts\\/|embed\\/)|youtu\\.be\\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : null; }
+    function renderFeed() {
+      const feed = document.getElementById("feed"); feed.innerHTML = "";
+      allPosts().forEach(function(p) {
+        const s = document.createElement("div"); s.className = "slide";
+        const yid = ytId(p.url);
+        const media = yid ? '<iframe data-yt="' + esc(yid) + '" src="" allow="autoplay" allowfullscreen></iframe>' : '<video src="' + esc(p.url) + '" playsinline loop></video>';
+        const lk = likedIds.has(p.id), cmts = Array.isArray(p.comments) ? p.comments.length : 0;
+        s.innerHTML = media + '<div class="tap-overlay" onclick="togglePlay(this)"></div><div class="info-box"><div class="author">@' + esc(p.author) + '</div><div class="caption">' + esc(p.desc) + '</div></div><div class="actions-col"><button class="act-btn" onclick="toggleLike(\\'' + esc(p.id) + '\\',this)"><div class="act-icon">' + (lk ? '❤️' : '🤍') + '</div><span>' + (p.likes || 0) + '</span></button><button class="act-btn" onclick="openComments(\\'' + esc(p.id) + '\\')"><div class="act-icon">💬</div><span>' + cmts + '</span></button><button class="act-btn" onclick="toggleMute()"><div class="act-icon">' + (isMuted ? '🔇' : '🔊') + '</div><span>Son</span></button></div>';
+        feed.appendChild(s);
+      });
+      if (observer) observer.disconnect();
+      observer = new IntersectionObserver(function(entries) {
+        entries.forEach(function(en) {
+          const v = en.target.querySelector("video"), f = en.target.querySelector("iframe");
+          if (en.isIntersecting) { if (v) { v.muted = isMuted; v.play().catch(function(){}); } if (f && !f.src) f.src = "https://www.youtube.com/embed/" + f.dataset.yt + "?autoplay=1&loop=1&playsinline=1"; }
+          else { if (v) v.pause(); if (f && f.src) f.src = ""; }
+        });
+      }, { root: feed, threshold: 0.75 });
+      document.querySelectorAll(".slide").forEach(function(el){ observer.observe(el); });
+    }
+    function togglePlay(o) { const v = o.parentElement.querySelector("video"); if (v) { if (v.paused) v.play(); else v.pause(); } }
+    function toggleMute() { isMuted = !isMuted; document.querySelectorAll("video").forEach(function(v){ v.muted = isMuted; }); }
+    function toggleLike(id, b) {
+      const p = allPosts().find(function(x){ return x.id === id; }); if (!p) return;
+      if (likedIds.has(id)) { likedIds.delete(id); p.likes = Math.max(0, (p.likes || 1) - 1); } else { likedIds.add(id); p.likes = (p.likes || 0) + 1; }
+      localStorage.setItem("kt_likes", JSON.stringify(Array.from(likedIds)));
+      b.querySelector(".act-icon").textContent = likedIds.has(id) ? "❤️" : "🤍"; b.querySelector("span").textContent = p.likes;
+    }
+    function openComments(id) { activeId = id; renderCmts(); document.getElementById("cmtSheet").classList.add("open"); }
+    function renderCmts() {
+      const p = allPosts().find(function(x){ return x.id === activeId; }), l = document.getElementById("cmtList"); l.innerHTML = "";
+      if (!p) return;
+      (p.comments || []).forEach(function(c){ const d = document.createElement("div"); d.className = "cmt-item"; d.innerHTML = "<b>@" + esc(c.user) + "</b><br>" + esc(c.text); l.appendChild(d); });
+    }
+    function sendComment(e) {
+      e.preventDefault(); const i = document.getElementById("cmtInput"), t = i.value.trim(); if (!t) return; i.value = "";
+      const p = allPosts().find(function(x){ return x.id === activeId; }); if (!p) return;
+      if (!Array.isArray(p.comments)) p.comments = []; p.comments.push({ user: username, text: t });
+      localStorage.setItem("kt_posts", JSON.stringify(localPosts)); renderCmts();
+    }
+    function openPublish() { document.getElementById("pubSheet").classList.add("open"); }
+    function closeSheet(id) { document.getElementById(id).classList.remove("open"); }
+    function publishVideo() {
+      const d = document.getElementById("pubDesc").value.trim() || "Vidéo", u = document.getElementById("pubUrl").value.trim(), f = document.getElementById("pubFile").files[0];
+      if (!u && !f) return alert("Ajoute un lien ou fichier vidéo.");
+      const post = { id: (f ? "loc_" : "p_") + Date.now(), author: username, desc: d, url: f ? URL.createObjectURL(f) : u, likes: 0, comments: [] };
+      localPosts.unshift(post); if (!f) localStorage.setItem("kt_posts", JSON.stringify(localPosts));
+      if (!f && cloudUrl) fetch(cloudUrl + "/tok_posts/" + post.id + ".json", { method: "PUT", body: JSON.stringify(post) }).catch(function(){});
+      closeSheet("pubSheet"); renderFeed();
+    }
+    function showMain(v) {
+      document.getElementById("feed").style.display = v === "feed" ? "block" : "none";
+      document.getElementById("profileView").classList.toggle("open", v === "profile");
+      document.getElementById("profName").textContent = "@" + username;
+      if (v === "profile") document.querySelectorAll("video").forEach(function(el){ el.pause(); });
+    }
+    function editProfile() { const n = prompt("Pseudo :", username); if (n && n.trim()) { username = n.trim(); localStorage.setItem("kt_user", username); showMain("profile"); } }
+    function openCloudCfg() { const u = prompt("Lien Firebase :", cloudUrl); if (u !== null) { cloudUrl = u.trim().replace(/\\/$/, ""); localStorage.setItem("kt_cloud", cloudUrl); } }
+    renderFeed();
+  <\/script>
+</body>
+</html>`;
+
+  const codeArea = document.getElementById("codeArea");
+  codeArea.value = localStorage.getItem("as_code") || TPL_MESH;
+
+  const savedFields = ["ghUser", "ghRepo", "ghBranch", "ghToken", "cfgName", "cfgPackage", "cfgVersion", "cfgVCode", "cfgUrl"];
+  savedFields.forEach(id => {
+    const val = localStorage.getItem("as_" + id);
+    if (val !== null) document.getElementById(id).value = val;
+  });
+
+  let customIconB64 = localStorage.getItem("as_icon_b64") || "";
+  refreshIconUI();
+
+  codeArea.addEventListener("input", () => localStorage.setItem("as_code", codeArea.value));
+
+  function openTplModal() { document.getElementById("tplModal").classList.add("open"); }
+  function closeTplModal() { document.getElementById("tplModal").classList.remove("open"); }
+
+  function applyTemplate(type) {
+    const map = {
+      mesh: { code: TPL_MESH, name: "Kele-Chat Mesh", pkg: "com.soumah.mesh", mesh: true, browser: false },
+      cine: { code: TPL_CINE, name: "Kele-Ciné Pro", pkg: "com.soumah.kelecine", mesh: false, browser: false },
+      tok:  { code: TPL_TOK,  name: "Kele-Tok", pkg: "com.soumah.keletok", mesh: false, browser: false },
+      blank:{ code: TPL_BLANK, name: "Mon Application", pkg: "com.soumah.app", mesh: false, browser: false }
+    };
+    const t = map[type];
+    if (!t) return;
+    codeArea.value = t.code;
+    localStorage.setItem("as_code", t.code);
+    document.getElementById("cfgName").value = t.name;
+    document.getElementById("cfgPackage").value = t.pkg;
+    document.getElementById("permMesh").checked = t.mesh;
+    document.getElementById("cfgBrowser").checked = t.browser;
+    closeTplModal();
+    switchTab("tabCode");
+    log(`✅ Modèle "${t.name}" chargé ! Va dans ⚙️ Build APK pour compiler.`);
+  }
+
+  function onBrowserToggle() {
+    if (document.getElementById("cfgBrowser").checked) {
+      document.getElementById("permMesh").checked = false;
+      log("🛡️ Mode Navigateur Sécurisé activé.");
+    }
+  }
+
+  function refreshIconUI() {
+    const prev = document.getElementById("iconPreview");
+    const lbl = document.getElementById("iconLabel");
+    if (customIconB64) {
+      prev.src = "data:image/png;base64," + customIconB64;
+      lbl.textContent = "Logo personnalisé prêt";
+    } else {
+      prev.removeAttribute("src");
+      lbl.textContent = "Logo par défaut";
+    }
+  }
+
+  function chargerLogo(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+        const size = Math.min(img.width, img.height);
+        c.getContext("2d").drawImage(img, (img.width - size) / 2, (img.height - size) / 2, size, size, 0, 0, 512, 512);
+        customIconB64 = c.toDataURL("image/png").split(",")[1];
+        localStorage.setItem("as_icon_b64", customIconB64);
+        refreshIconUI();
       };
-      r.readAsDataURL(f);
-      e.target.value = '';
+      img.src = ev.target.result;
+    };
+    r.readAsDataURL(f);
+  }
+
+  function supprimerLogo() { customIconB64 = ""; localStorage.removeItem("as_icon_b64"); refreshIconUI(); }
+
+  function switchTab(tabId) {
+    document.querySelectorAll(".content").forEach(c => c.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.getElementById(tabId).classList.add("active");
+    const map = { tabCode: "btnTabCode", tabPreview: "btnTabPreview", tabConfig: "btnTabConfig" };
+    document.getElementById(map[tabId]).classList.add("active");
+    if (tabId === "tabPreview") document.getElementById("screen").srcdoc = codeArea.value;
+  }
+
+  function addText(t) {
+    const start = codeArea.selectionStart;
+    codeArea.value = codeArea.value.substring(0, start) + t + codeArea.value.substring(codeArea.selectionEnd);
+    codeArea.selectionStart = codeArea.selectionEnd = start + t.length;
+    codeArea.focus(); localStorage.setItem("as_code", codeArea.value);
+  }
+
+  function importerHtml(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => { codeArea.value = ev.target.result; localStorage.setItem("as_code", codeArea.value); switchTab("tabCode"); };
+    r.readAsText(f);
+  }
+
+  function exporterHtml() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([codeArea.value], { type: "text/html" }));
+    a.download = "index.html"; a.click();
+  }
+
+  function toggleToken() {
+    const el = document.getElementById("ghToken");
+    el.type = el.type === "password" ? "text" : "password";
+  }
+
+  function log(msg) { document.getElementById("statusBox").innerText = msg; }
+
+  async function ghFetch(url, token, options = {}) {
+    return fetch(url, {
+      ...options,
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(options.headers || {})
+      }
     });
-  </script>
+  }
+
+  async function uploadFileToGh(user, repo, branch, token, path, base64Content, message) {
+    let sha = undefined;
+    const check = await ghFetch(`https://api.github.com/repos/${user}/${repo}/contents/${path}?ref=${branch}`, token);
+    if (check.ok) sha = (await check.json()).sha;
+    const put = await ghFetch(`https://api.github.com/repos/${user}/${repo}/contents/${path}`, token, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, content: base64Content, branch, sha })
+    });
+    if (!put.ok) throw new Error(`Envoi ${path} (${put.status}) : ${await put.text()}`);
+  }
+
+  async function lancerFabrication() {
+    const user = document.getElementById("ghUser").value.trim();
+    const repo = document.getElementById("ghRepo").value.trim();
+    const branch = document.getElementById("ghBranch").value.trim() || "main";
+    const token = document.getElementById("ghToken").value.trim();
+    const pkg = document.getElementById("cfgPackage").value.trim();
+    const appUrl = document.getElementById("cfgUrl").value.trim();
+    const secureBrowser = document.getElementById("cfgBrowser").checked;
+
+    if (!user || !repo || !token) return alert("Remplis tes identifiants GitHub.");
+    if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(pkg)) {
+      return alert("ID Paquet invalide (ex: com.soumah.app en minuscules).");
+    }
+    if (!secureBrowser && appUrl && !/^https?:\/\//i.test(appUrl)) {
+      return alert("L'URL du site doit commencer par https:// ou http://");
+    }
+
+    savedFields.forEach(id => localStorage.setItem("as_" + id, document.getElementById(id).value));
+
+    const buildBtn = document.getElementById("buildBtn");
+    buildBtn.disabled = true;
+    document.getElementById("downloadZone").innerHTML = "";
+
+    const appName = document.getElementById("cfgName").value.trim() || "Mon Application";
+    const ver = document.getElementById("cfgVersion").value.trim() || "1.0.0";
+    const vCode = document.getElementById("cfgVCode").value.trim() || "1";
+    const enableMesh = secureBrowser ? false : document.getElementById("permMesh").checked;
+    const buildAab = document.getElementById("cfgAab").checked;
+
+    let perms = ["INTERNET"];
+    if (document.getElementById("permCam").checked) perms.push("CAMERA");
+    if (document.getElementById("permGPS").checked) perms.push("ACCESS_FINE_LOCATION");
+    if (document.getElementById("permAudio").checked) perms.push("RECORD_AUDIO");
+    if (document.getElementById("permStorage").checked) perms.push("WRITE_EXTERNAL_STORAGE");
+
+    try {
+      log("⏳ 1/4 - Vérification de GitHub...");
+      const prevRes = await ghFetch(`https://api.github.com/repos/${user}/${repo}/actions/workflows/build.yml/runs?per_page=1`, token);
+      if (prevRes.status === 404) throw new Error("Dépôt ou .github/workflows/build.yml introuvable.");
+      if (prevRes.status === 401) throw new Error("Token invalide.");
+      if (!prevRes.ok) throw new Error("GitHub " + prevRes.status + " : " + await prevRes.text());
+      const previousRunId = (await prevRes.json()).workflow_runs?.[0]?.id || 0;
+
+      log("📤 2/4 - Envoi des fichiers...");
+      const bytes = new TextEncoder().encode(codeArea.value);
+      let bin = ""; bytes.forEach(b => bin += String.fromCharCode(b));
+      await uploadFileToGh(user, repo, branch, token, "src/index.html", btoa(bin), "Update HTML");
+
+      if (customIconB64) {
+        await uploadFileToGh(user, repo, branch, token, "src/icon.png", customIconB64, "Update App Icon");
+      }
+
+      log("⚙️ 3/4 - Démarrage de la compilation dans le cloud...");
+      const dispatch = await ghFetch(`https://api.github.com/repos/${user}/${repo}/actions/workflows/build.yml/dispatches`, token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ref: branch,
+          inputs: {
+            app_name: appName,
+            package_id: pkg,
+            version_name: ver,
+            version_code: vCode,
+            permissions: perms.join(","),
+            enable_mesh: String(enableMesh),
+            app_url: appUrl,
+            use_icon: String(Boolean(customIconB64)),
+            build_aab: String(buildAab),
+            secure_browser: String(secureBrowser)
+          }
+        })
+      });
+      if (!dispatch.ok) throw new Error("GitHub " + dispatch.status + " : " + await dispatch.text());
+
+      log("⏳ 4/4 - Compilation en cours (environ 2 minutes)...");
+      let activeRunId = null;
+      let sec = 0;
+
+      const timer = setInterval(async () => {
+        sec += 8;
+        try {
+          const r = await ghFetch(`https://api.github.com/repos/${user}/${repo}/actions/workflows/build.yml/runs?event=workflow_dispatch&per_page=3`, token);
+          const data = await r.json();
+          const run = activeRunId
+            ? data.workflow_runs?.find(x => x.id === activeRunId)
+            : data.workflow_runs?.find(x => x.id !== previousRunId);
+
+          if (run) {
+            activeRunId = run.id;
+            log(`⚙️ Build #${run.run_number} (${run.status})... [${sec}s]`);
+            if (run.status === "completed") {
+              clearInterval(timer);
+              buildBtn.disabled = false;
+              if (run.conclusion === "success") {
+                const nextV = parseInt(vCode, 10) + 1;
+                document.getElementById("cfgVCode").value = nextV;
+                localStorage.setItem("as_cfgVCode", String(nextV));
+                log("✅ SUCCÈS ! Application prête.");
+                const t = Date.now();
+                let links = `
+                  <a href="https://github.com/${user}/${repo}/releases/download/latest/app-debug.apk?t=${t}" style="display:block; text-align:center; background:#38bdf8; color:#000; font-weight:bold; padding:14px; border-radius:8px; text-decoration:none; margin-top:12px;">
+                    ⬇️ TÉLÉCHARGER L'APK (.APK)
+                  </a>`;
+                if (buildAab) {
+                  links += `
+                  <a href="https://github.com/${user}/${repo}/releases/download/latest/app-release.aab?t=${t}" style="display:block; text-align:center; background:#a78bfa; color:#000; font-weight:bold; padding:12px; border-radius:8px; text-decoration:none; margin-top:8px;">
+                    📦 TÉLÉCHARGER POUR PLAY STORE (.AAB)
+                  </a>`;
+                }
+                links += `<a href="${run.html_url}" target="_blank" style="display:block; text-align:center; color:#94a3b8; font-size:12px; margin-top:8px;">Voir les détails sur GitHub</a>`;
+                document.getElementById("downloadZone").innerHTML = links;
+              } else {
+                log("❌ Échec de compilation.");
+                document.getElementById("downloadZone").innerHTML = `<a href="${run.html_url}" target="_blank" style="display:block; text-align:center; background:#ef4444; color:#fff; font-weight:bold; padding:12px; border-radius:8px; text-decoration:none; margin-top:10px;">🔍 Voir l'erreur sur GitHub</a>`;
+              }
+            }
+          } else {
+            log(`⏳ En file d'attente GitHub... [${sec}s]`);
+          }
+          if (sec >= 360) { clearInterval(timer); buildBtn.disabled = false; log("⚠️ Temps dépassé."); }
+        } catch (e) {}
+      }, 8000);
+    } catch (err) {
+      log("❌ Erreur : " + err.message);
+      buildBtn.disabled = false;
+    }
+  }
+</script>
 </body>
 </html>
