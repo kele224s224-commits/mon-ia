@@ -156,6 +156,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun makeNavLp(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    }
+
     private fun buildUi() {
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0B1120"))
@@ -165,7 +169,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Barre supérieure
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -250,7 +253,6 @@ class MainActivity : AppCompatActivity() {
 
         webContainer = FrameLayout(this)
 
-        // Barre inférieure
         bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -270,12 +272,11 @@ class MainActivity : AppCompatActivity() {
         val favBtn = makeNavButton("★") { showBookmarksDialog() }
         val newTabBtn = makeNavButton("＋") { createNewTab("kele://home", isPrivate = false) }
 
-        val navLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        bottomBar.addView(backBtn, navLp)
-        bottomBar.addView(forwardBtn, navLp)
-        bottomBar.addView(homeBtn, navLp)
-        bottomBar.addView(favBtn, navLp)
-        bottomBar.addView(newTabBtn, navLp)
+        bottomBar.addView(backBtn, makeNavLp())
+        bottomBar.addView(forwardBtn, makeNavLp())
+        bottomBar.addView(homeBtn, makeNavLp())
+        bottomBar.addView(favBtn, makeNavLp())
+        bottomBar.addView(newTabBtn, makeNavLp())
 
         browserShell.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         browserShell.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
@@ -611,13 +612,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun showQuickStatusDialog() {
         val tab = currentTab() ?: return
-        val msg = "URL : " + tab.url +
-            "
-Mode PC : " + (if (desktopMode) "Oui" else "Non") +
-            "
-Bloqueur pubs : " + (if (adBlockEnabled) "Actif" else "Inactif") +
-            "
-Onglet prive : " + (if (tab.isPrivate) "Oui" else "Non")
+        val msg = StringBuilder()
+            .appendLine("URL : " + tab.url)
+            .appendLine("Mode PC : " + (if (desktopMode) "Oui" else "Non"))
+            .appendLine("Bloqueur pubs : " + (if (adBlockEnabled) "Actif" else "Inactif"))
+            .append("Onglet prive : " + (if (tab.isPrivate) "Oui" else "Non"))
+            .toString()
         AlertDialog.Builder(this)
             .setTitle("Infos de la page")
             .setMessage(msg)
